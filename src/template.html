@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Living Plans</title>
+<meta name="color-scheme" content="light">
+<meta name="description" content="Living Plans — one goal, kept as a simple plan: the choices you made, what you ignored, and the paths you closed.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23F4EFE6'/%3E%3Cpath d='M32 16v34' stroke='%231F1A13' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M32 32c0 10 14 5 14 18' stroke='%233E5C45' stroke-width='3.6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='13' r='6' fill='%231F1A13'/%3E%3Ccircle cx='46' cy='51' r='5.2' fill='%233E5C45'/%3E%3C/svg%3E">
+<style>
+/*__FONTS__*/
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="sidebar-scrim" id="sidebarScrim" data-act="closeSidebar"></div>
+
+  <aside class="sidebar" id="sidebar" aria-label="Plans">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M16 8v18.5" stroke="#1F1A13" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="M16 15.5c0 5.2 7.6 2.8 7.6 9.6" stroke="#3E5C45" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="16" cy="6" r="3.4" fill="#1F1A13"/>
+        <circle cx="23.6" cy="26.4" r="3" fill="#3E5C45"/>
+        <circle cx="16" cy="27" r="2.2" fill="#F4EFE6" stroke="#1F1A13" stroke-width="1.6"/>
+      </svg>
+      <div class="word">Living Plans</div>
+    </div>
+
+    <button class="newplan" data-act="openNewPlan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      New plan
+    </button>
+
+    <button class="draftbtn" data-act="openSession">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2c.55 4.9 2.4 6.75 7.3 7.3-4.9.55-6.75 2.4-7.3 7.3-.55-4.9-2.4-6.75-7.3-7.3 4.9-.55 6.75-2.4 7.3-7.3Z"/><path fill="currentColor" opacity=".55" d="M19 15.2c.25 2.2 1.1 3.05 3.3 3.3-2.2.25-3.05 1.1-3.3 3.3-.25-2.2-1.1-3.05-3.3-3.3 2.2-.25 3.05-1.1 3.3-3.3Z"/></svg>
+      Draft from a session
+    </button>
+
+    <div class="searchwrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="text" placeholder="Search plans" autocomplete="off" spellcheck="false" aria-label="Search plans">
+      <span class="kbd">⌘K</span>
+    </div>
+
+    <div class="plans-label"><span>Plans</span><span id="planCount"></span></div>
+    <div class="plan-list" id="planList"></div>
+
+    <div class="side-foot">
+      <div class="avatar">S</div>
+      <div class="who"><b>Saif</b><span>Saved in this browser</span></div>
+      <button class="icon-btn" data-act="toggleMenu" aria-label="Menu">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+      </button>
+      <div class="menu" id="sideMenu">
+        <button data-act="openSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/></svg>Settings &amp; AI key</button>
+        <div class="msep"></div>
+        <button data-act="exportPlans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export plans (JSON)</button>
+        <button data-act="importPlans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 20h14"/></svg>Import plans</button>
+        <button data-act="openAbout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.2"/></svg>About</button>
+        <div class="msep"></div>
+        <button data-act="askReset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12h8.4L17 7"/></svg>Restore example plans</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="topbar" id="topbar"></header>
+    <div class="thinking" id="thinking">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2c.55 4.9 2.4 6.75 7.3 7.3-4.9.55-6.75 2.4-7.3 7.3-.55-4.9-2.4-6.75-7.3-7.3 4.9-.55 6.75-2.4 7.3-7.3Z"/></svg>
+      <span id="thinkingText">Challenger is reading the plan…</span>
+    </div>
+    <div class="stage" id="stage"></div>
+  </main>
+
+  <aside class="inspector" id="inspector" aria-hidden="true"></aside>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="backdrop" id="modalBackdrop" data-act="closeModalBackdrop"></div>
+  <div class="backdrop" id="sheetBackdrop" data-act="closeSheetBackdrop"></div>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <input type="file" id="sessionFiles" accept=".txt,.md,.json,.jsonl,.log,text/plain,application/json" multiple hidden>
+</div>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>

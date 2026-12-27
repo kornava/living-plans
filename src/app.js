@@ -1,0 +1,2116 @@
+/* Living Plans v2 — app */
+(function(){
+'use strict';
+window.__errs = [];
+window.addEventListener('error', function(e){ window.__errs.push(String(e.message || e.error || e)); });
+window.addEventListener('unhandledrejection', function(e){ window.__errs.push('rejection: ' + String(e.reason)); });
+
+/* ── constants & icons ─────────────────── */
+const KEY = 'livingplans.v2';
+const CARD_W = 330, COL_GAP = 56, PITCH = CARD_W + COL_GAP;
+const ROW_GAP = 44, FORK_GAP = 36, MIN_SCALE = 0.7;
+const AI_BASE = 'https://api.deepseek.com';
+const DEFAULT_MODEL = 'deepseek-flash';
+const MODELS = [
+  { id: 'deepseek-flash', label: 'DeepSeek Flash — fast' },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro — deeper' }
+];
+const SESSION_MAX = 150000;
+
+const ICONS = {
+  sparkle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.2c.55 4.9 2.4 6.75 7.3 7.3-4.9.55-6.75 2.4-7.3 7.3-.55-4.9-2.4-6.75-7.3-7.3 4.9-.55 6.75-2.4 7.3-7.3Z"/><path fill="currentColor" opacity=".55" d="M19 15.2c.25 2.2 1.1 3.05 3.3 3.3-2.2.25-3.05 1.1-3.3 3.3-.25-2.2-1.1-3.05-3.3-3.3 2.2-.25 3.05-1.1 3.3-3.3Z"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.2M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.2M20 20v-4.5h-4.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  fork: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="5" r="2.2"/><circle cx="17" cy="19" r="2.2"/><path d="M7 7.2v3.3a4 4 0 0 0 4 4h2.5a3.5 3.5 0 0 1 3.5 3.5"/></svg>',
+  limit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6 3 3"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12h8.4L17 7"/></svg>'
+};
+const ic = (n, cls) => (ICONS[n] || '').replace('<svg ', cls ? '<svg class="' + cls + '" ' : '<svg ');
+
+/* ── small utilities ───────────────────── */
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function clean(v, max){
+  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return max ? s.slice(0, max).trim() : s;
+}
+const nowISO = () => new Date().toISOString();
+let icCounter = 0;
+function uid(p){ icCounter++; return p + '-' + Date.now().toString(36).slice(-4) + icCounter.toString(36) + Math.random().toString(36).slice(2, 5); }
+function pad2(n){ return String(n).padStart(2, '0'); }
+function toDateInput(iso){
+  if(!iso) return '';
+  const d = new Date(iso); if(isNaN(d.getTime())) return '';
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function fromDateInput(v){
+  if(!v) return null;
+  const parts = String(v).split('-').map(Number);
+  if(parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2], 10, 0, 0).toISOString();
+}
+function dayDiff(iso){
+  const d = new Date(iso); if(isNaN(d.getTime())) return 0;
+  d.setHours(0, 0, 0, 0);
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((d.getTime() - t.getTime()) / 86400000);
+}
+function rel(iso){
+  if(!iso) return '';
+  const n = dayDiff(iso);
+  if(n === 0) return 'today';
+  if(n === -1) return 'yesterday';
+  if(n === 1) return 'tomorrow';
+  if(n < 0){
+    const a = -n;
+    if(a < 14) return a + ' days ago';
+    if(a < 60) return Math.round(a / 7) + ' weeks ago';
+    return fmtDate(iso);
+  }
+  if(n < 14) return 'in ' + n + ' days';
+  if(n < 60) return 'in ' + Math.round(n / 7) + ' weeks';
+  return 'on ' + fmtDate(iso);
+}
+function fmtDate(iso){
+  if(!iso) return '';
+  const d = new Date(iso); if(isNaN(d.getTime())) return '';
+  const s = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return d.getFullYear() === new Date().getFullYear() ? s : s + ' ' + d.getFullYear();
+}
+function fmtDateLong(iso){
+  if(!iso) return '';
+  const d = new Date(iso); if(isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+function relTime(iso){
+  if(!iso) return '';
+  const t = new Date(iso).getTime(); if(isNaN(t)) return '';
+  const diff = (Date.now() - t) / 1000;
+  if(diff < 45) return 'just now';
+  if(diff < 3600) return Math.max(1, Math.round(diff / 60)) + ' min ago';
+  if(diff < 86400) return Math.round(diff / 3600) + ' h ago';
+  if(diff < 86400 * 14) return Math.round(diff / 86400) + ' d ago';
+  return fmtDate(iso);
+}
+function isOverdue(iso){
+  if(!iso) return false;
+  const d = new Date(iso); if(isNaN(d.getTime())) return false;
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return d.getTime() < t.getTime();
+}
+function daysSince(iso){ return (Date.now() - new Date(iso).getTime()) / 86400000; }
+function numWord(n){
+  const w = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+  return n >= 0 && n <= 10 ? w[n] : String(n);
+}
+function parseJsonLoose(text){
+  let t = String(text || '').trim();
+  t = t.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try{ return JSON.parse(t); }catch(e){}
+  const i = t.indexOf('{'), j = t.lastIndexOf('}');
+  if(i >= 0 && j > i){ try{ return JSON.parse(t.slice(i, j + 1)); }catch(e){} }
+  throw new Error('The answer was not valid JSON.');
+}
+function trimSession(text, max){
+  if(text.length <= max) return text;
+  const head = Math.floor(max * 0.18), tail = max - head;
+  return text.slice(0, head) + '\n\n[... middle of the session left out because it was very long ...]\n\n' + text.slice(-tail);
+}
+function compactSessionText(raw){
+  const lines = raw.split(/\r?\n/).filter(l => l.trim());
+  const out = []; let hits = 0;
+  for(const line of lines){
+    let done = false;
+    if(line.trim().startsWith('{')){
+      try{
+        const o = JSON.parse(line);
+        const role = o.role || (o.message && o.message.role) || o.type || '';
+        let content = o.content !== undefined ? o.content : (o.message && o.message.content);
+        if(Array.isArray(content)) content = content.map(c => (c && (c.text || c.content)) || '').join(' ');
+        else if(content && typeof content === 'object') content = content.text || content.content || '';
+        if(role && typeof content === 'string' && content.trim()){
+          out.push(String(role).toUpperCase() + ': ' + content.trim()); hits++; done = true;
+        }
+      }catch(e){}
+    }
+    if(!done) out.push(line);
+  }
+  return hits >= 3 ? out.join('\n') : raw;
+}
+
+/* ── seed: three simple example plans ──── */
+function seed(){
+  const base = new Date(); base.setHours(10, 0, 0, 0);
+  const at = (off, hour) => {
+    const d = new Date(base);
+    d.setDate(d.getDate() + off);
+    if(hour != null) d.setHours(hour, 0, 0, 0);
+    return d.toISOString();
+  };
+
+  const bots = {
+    id: 'p-bots',
+    title: 'AI bots for small businesses',
+    intent: {
+      need: 'Sell digital products for passive\u00a0income — starting with simple AI bots for small businesses.',
+      limits: [
+        { id: 'l1', text: '€300 to start' },
+        { id: 'l2', text: 'About 1 hour a day' },
+        { id: 'l3', text: 'No custom client work' }
+      ],
+      createdAt: at(-110), updatedAt: at(-4), recheckBy: null
+    },
+    createdAt: at(-110), updatedAt: at(-1), lastCheckedAt: at(-1, 9),
+    branches: [
+      {
+        id: 'main', name: 'Main path', forkDecisionId: null, status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          {
+            id: 'd1', title: 'Sell AI bots', date: at(-104),
+            why: 'I know Hermes. Firms need simple bots.',
+            detail: 'I could sell many digital things — templates, a course, designs. Bots win because I already build them with Hermes, and every business repeats the same answers all day.',
+            assumptions: [
+              { id: 'a1', text: 'Small businesses will pay for a bot without a demo call', checkedAt: at(-24), recheckBy: null },
+              { id: 'a2', text: 'I can make one bot in a day', checkedAt: at(-24), recheckBy: at(10) }
+            ],
+            notChosen: [
+              { text: 'Templates', why: 'Cheap and crowded; I have no audience.' },
+              { text: 'A course', why: 'Needs an audience I do not have yet.' }
+            ]
+          },
+          {
+            id: 'd2', title: 'Automate the marketing', date: at(-97),
+            why: 'Posting by hand would eat my only hour.',
+            detail: 'The business has to run while I sleep, so the posting is scheduled, not hand-made every morning.',
+            assumptions: [
+              { id: 'a3', text: 'One scheduled post a day brings enough visitors', checkedAt: at(-20), recheckBy: null },
+              { id: 'a4', text: 'I can write a week of posts in one hour', checkedAt: at(-20), recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Post by hand daily', why: 'Takes the only hour I have.' },
+              { text: 'Paid ads', why: 'Spends money before I know what sells.' }
+            ]
+          },
+          {
+            id: 'd3', title: 'Sell on a landing page', date: at(-90),
+            why: 'One page sells while I sleep.',
+            detail: 'No calls, no invoices by hand. A visitor reads the page, picks a bot, pays, and gets a link to start.',
+            assumptions: [
+              { id: 'a5', text: 'Owners will pay online without a call', checkedAt: null, recheckBy: null },
+              { id: 'a6', text: 'One page is enough to explain the bot', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Sell only in chats', why: 'Every sale needs me online.' },
+              { text: 'A marketplace', why: 'Fees, and no control over the story.' }
+            ]
+          },
+          {
+            id: 'd4', title: 'Use WhatsApp, not Telegram', date: at(-83),
+            why: 'Owners already check WhatsApp daily.',
+            detail: 'Telegram is big with tech people. WhatsApp is where local shops and clinics already answer customers — the bot should live where the owner looks.',
+            assumptions: [
+              { id: 'a7', text: 'Owners reply to a bot on WhatsApp', checkedAt: at(-12), recheckBy: null },
+              { id: 'a8', text: 'A simple link is enough to start', checkedAt: at(-12), recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Telegram', why: 'Less used by local businesses.' },
+              { text: 'Email', why: 'Slow replies, easy to ignore.' }
+            ]
+          },
+          {
+            id: 'd5', title: 'GitHub + Cloudflare Pages', date: at(-76),
+            why: 'Free, and the site updates when I push.',
+            detail: 'The code lives on GitHub. Every push publishes the landing page on Cloudflare Pages — no server to look after.',
+            assumptions: [
+              { id: 'a9', text: 'The free plans are enough at the start', checkedAt: at(-8), recheckBy: null },
+              { id: 'a10', text: 'I can deploy by pushing code', checkedAt: at(-8), recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'A WordPress site', why: 'Plugins and hosting to maintain.' },
+              { text: 'Host on my VPS', why: 'One more thing to keep alive.' }
+            ]
+          },
+          {
+            id: 'd6', title: 'One bot for each trade', date: at(-68),
+            why: 'Each trade asks different questions.',
+            detail: 'A clinic bot, a shop bot, a garage bot. Each one comes with its own answers, so the owner recognises their business on the page.',
+            assumptions: [
+              { id: 'a11', text: 'Three bot types are enough to start', checkedAt: null, recheckBy: null },
+              { id: 'a12', text: 'Buyers pick the bot for their trade', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'One generic bot', why: 'Too vague to sell; answers feel wrong.' },
+              { text: 'Restaurants only', why: 'Small market near me.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'b-telegram', name: 'Add Telegram later', forkDecisionId: 'd4', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          {
+            id: 'g1', title: 'Add Telegram after ten sales', date: at(-52),
+            why: 'Some owners still prefer Telegram.',
+            detail: 'Not now: one bot to run first. After ten sales, the same bot can be copied to Telegram for the owners who never open WhatsApp.',
+            assumptions: [
+              { id: 'ga1', text: 'Ten sales come before Telegram is needed', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Build both now', why: 'Two bots to run before one buyer.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'b-manual', name: 'Post by hand daily', forkDecisionId: 'd2', status: 'closed',
+        closedReason: 'It eats the one hour I have — and it does not sell while I sleep.',
+        closedAt: at(-46), reopenedAt: null,
+        decisions: [
+          {
+            id: 'h1', title: 'Post three videos a day', date: at(-56),
+            why: 'Showing up daily gets noticed fast.',
+            detail: 'A short video every morning, noon and evening, filmed and posted by hand.',
+            assumptions: [
+              { id: 'ha1', text: 'Three posts a day bring buyers', checkedAt: null, recheckBy: null },
+              { id: 'ha2', text: 'I can keep it up for a month', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: []
+          }
+        ]
+      }
+    ],
+    findings: [
+      {
+        id: 'f1', targetType: 'decision', targetId: 'd1',
+        short: 'Ask three owners what they would pay.',
+        text: 'You chose AI bots because you know Hermes — not because a buyer said yes. Ask three owners what they would pay this week.',
+        raisedAt: at(-1, 9), state: 'open', by: 'Challenger', source: 'seed', ruleKey: null
+      },
+      {
+        id: 'f2', targetType: 'branch', targetId: 'b-manual',
+        short: 'Is the reason still true?',
+        text: 'This path stopped because posting by hand eats your hour. Schedulers now post a week of content in one hour. Is the reason still true?',
+        raisedAt: at(-2, 9), state: 'open', by: 'Challenger', source: 'seed', ruleKey: null
+      },
+      {
+        id: 'f3', targetType: 'decision', targetId: 'd4',
+        short: 'Check WhatsApp’s rules for bots.',
+        text: 'WhatsApp may limit simple bots or charge per chat. Check the rules before building.',
+        raisedAt: at(-16, 9), state: 'resolved', by: 'Challenger', source: 'seed', ruleKey: null,
+        resolvedAt: at(-12, 18), resolution: 'Checked: a click-to-chat link works for the first version.'
+      }
+    ],
+    queue: []
+  };
+
+  const trip = {
+    id: 'p-trip',
+    title: 'A slow trip to France in spring',
+    intent: {
+      need: 'Spend two slow weeks in France in April — see friends, finish admin, no rushing.',
+      limits: [
+        { id: 'tl1', text: 'Under €1,200' },
+        { id: 'tl2', text: 'Before school holidays' },
+        { id: 'tl3', text: 'No work meetings' }
+      ],
+      createdAt: at(-16), updatedAt: at(-2), recheckBy: null
+    },
+    createdAt: at(-16), updatedAt: at(-2), lastCheckedAt: at(-3, 9),
+    branches: [
+      {
+        id: 'main', name: 'Main path', forkDecisionId: null, status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          {
+            id: 't1', title: 'Fly into Paris first', date: at(-15),
+            why: 'Friends and admin are near Paris.',
+            detail: 'Starting near Paris means no cross-country day while jet-lagged.',
+            assumptions: [
+              { id: 'ta1', text: 'A direct flight stays under €450', checkedAt: at(-3), recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Fly into Marseille', why: 'Cheaper, but a long first day.' }
+            ]
+          },
+          {
+            id: 't2', title: 'Book the flat before the flights', date: at(-6),
+            why: 'Dates set the flight price.',
+            detail: null,
+            assumptions: [
+              { id: 'ta2', text: 'The flat is free 5–26 April', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Wait for a flight sale', why: 'Then pay more for the flat.' }
+            ]
+          }
+        ]
+      }
+    ],
+    findings: [],
+    queue: []
+  };
+
+  const run = {
+    id: 'p-run',
+    title: 'Run 5 km without stopping',
+    intent: {
+      need: 'Run 5 km comfortably three times a week by the end of March.',
+      limits: [
+        { id: 'rl1', text: 'Three runs a week' },
+        { id: 'rl2', text: 'No gym' },
+        { id: 'rl3', text: 'Shoes under €80' }
+      ],
+      createdAt: at(-22), updatedAt: at(-1), recheckBy: null
+    },
+    createdAt: at(-22), updatedAt: at(-1), lastCheckedAt: at(-2, 9),
+    branches: [
+      {
+        id: 'main', name: 'Main path', forkDecisionId: null, status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          {
+            id: 'r1', title: 'Start with 20 slow minutes', date: at(-21),
+            why: 'Slow minutes build the habit safely.',
+            detail: null,
+            assumptions: [
+              { id: 'ra1', text: 'Three mornings a week stay free', checkedAt: at(-2), recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'A couch-to-5K app', why: 'Another plan to follow; I know the basics.' }
+            ]
+          },
+          {
+            id: 'r2', title: 'Run every other day', date: at(-7),
+            why: 'Rest days make legs stronger.',
+            detail: null,
+            assumptions: [
+              { id: 'ra2', text: 'Mornings before work stay free', checkedAt: null, recheckBy: null }
+            ],
+            notChosen: [
+              { text: 'Run daily', why: 'Sore knees after week one.' }
+            ]
+          }
+        ]
+      }
+    ],
+    findings: [],
+    queue: []
+  };
+
+  return {
+    v: 2,
+    plans: [bots, trip, run],
+    ui: { view: 'plan', planId: 'p-bots', query: '' },
+    settings: { apiKey: '', model: DEFAULT_MODEL }
+  };
+}
+
+/* ── state ─────────────────────────────── */
+function normalize(st){
+  st.plans = Array.isArray(st.plans) ? st.plans : [];
+  st.plans.forEach(p => {
+    p.id = p.id || uid('p'); p.title = clean(p.title, 90) || 'Untitled plan';
+    p.intent = p.intent || { need: '', limits: [] };
+    p.intent.need = p.intent.need || '';
+    p.intent.limits = Array.isArray(p.intent.limits) ? p.intent.limits : [];
+    p.intent.limits.forEach(l => { if(typeof l === 'string') l.text = l; l.id = l.id || uid('l'); l.text = l.text || ''; });
+    p.branches = Array.isArray(p.branches) ? p.branches : [];
+    if(!p.branches.length) p.branches.push({ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: [] });
+    if(!p.branches.some(b => !b.forkDecisionId)) p.branches.unshift({ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: [] });
+    p.branches.forEach(b => {
+      b.id = b.id || uid('b'); b.name = b.name || 'Path';
+      b.status = b.status === 'closed' ? 'closed' : 'active';
+      b.decisions = Array.isArray(b.decisions) ? b.decisions : [];
+      b.decisions.forEach(d => {
+        d.id = d.id || uid('d'); d.title = d.title || 'Untitled decision';
+        d.why = d.why || ''; d.detail = d.detail || '';
+        d.assumptions = Array.isArray(d.assumptions) ? d.assumptions : [];
+        d.notChosen = Array.isArray(d.notChosen) ? d.notChosen : [];
+        d.assumptions.forEach(a => { a.id = a.id || uid('a'); a.text = a.text || ''; });
+        d.notChosen.forEach(n => { if(typeof n === 'string') n.text = n; n.text = n.text || ''; n.why = n.why || ''; });
+      });
+    });
+    p.findings = Array.isArray(p.findings) ? p.findings : [];
+    p.findings.forEach(f => {
+      f.id = f.id || uid('f'); f.state = f.state === 'resolved' ? 'resolved' : 'open';
+      f.raisedAt = f.raisedAt || nowISO(); f.targetType = f.targetType || 'intent'; f.text = f.text || '';
+      f.short = f.short || clean(f.text, 60);
+    });
+    p.queue = [];
+    p.createdAt = p.createdAt || nowISO(); p.updatedAt = p.updatedAt || p.createdAt; p.lastCheckedAt = p.lastCheckedAt || null;
+  });
+  st.ui = (st.ui && typeof st.ui === 'object') ? st.ui : {};
+  if(!['plan', 'inbox'].includes(st.ui.view)) st.ui.view = 'plan';
+  if(!st.plans.some(p => p.id === st.ui.planId)) st.ui.planId = st.plans[0] ? st.plans[0].id : null;
+  if(typeof st.ui.query !== 'string') st.ui.query = '';
+  st.settings = (st.settings && typeof st.settings === 'object') ? st.settings : {};
+  st.settings.apiKey = typeof st.settings.apiKey === 'string' ? st.settings.apiKey : '';
+  if(!MODELS.some(m => m.id === st.settings.model)) st.settings.model = DEFAULT_MODEL;
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){
+      const st = JSON.parse(raw);
+      if(st && Array.isArray(st.plans)){ normalize(st); return st; }
+    }
+  }catch(e){}
+  const st = seed(); normalize(st); return st;
+}
+let S = load();
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+save();
+
+/* transient state */
+let selection = null;
+let draft = null;
+let modalState = null;
+let pendingSession = null;
+let checking = false;
+let menuOpen = false, planMenuOpen = false, sidebarOpen = false;
+let lastInspKey = '';
+let canvasW = 0, canvasH = 0;
+
+/* ── accessors ─────────────────────────── */
+const plan = () => S.plans.find(p => p.id === S.ui.planId) || S.plans[0] || null;
+const mainBranch = p => p.branches.find(b => !b.forkDecisionId) || p.branches[0];
+const validBranches = p => p.branches.filter(b => b.forkDecisionId && findDecision(p, b.forkDecisionId));
+function findDecision(p, id){
+  for(const b of p.branches){
+    const i = b.decisions.findIndex(d => d.id === id);
+    if(i >= 0) return { dec: b.decisions[i], br: b, idx: i };
+  }
+  return null;
+}
+const openFindings = p => p.findings.filter(f => f.state === 'open');
+const openFindingsFor = (p, type, id) => p.findings.filter(f => f.state === 'open' && f.targetType === type && (type === 'intent' || f.targetId === id));
+const allFindingsFor = (p, type, id) => p.findings.filter(f => f.targetType === type && (type === 'intent' || f.targetId === id));
+const totalOpen = () => S.plans.reduce((n, p) => n + openFindings(p).length, 0);
+function locateFinding(fid){
+  for(const p of S.plans){ const f = p.findings.find(x => x.id === fid); if(f) return { p: p, f: f }; }
+  return null;
+}
+function planHaystack(p){
+  const parts = [p.title, p.intent.need, ...p.intent.limits.map(l => l.text)];
+  p.branches.forEach(b => {
+    parts.push(b.name || '', b.closedReason || '');
+    (b.decisions || []).forEach(d => {
+      parts.push(d.title || '', d.why || '', d.detail || '');
+      (d.assumptions || []).forEach(a => parts.push(a.text || ''));
+      (d.notChosen || []).forEach(n => parts.push(n.text || '', n.why || ''));
+    });
+  });
+  p.findings.forEach(f => parts.push(f.text || ''));
+  return parts.join(' ').toLowerCase();
+}
+function targetKeyForFinding(f){
+  if(f.targetType === 'intent') return 'intent';
+  if(f.targetType === 'decision') return 'd-' + f.targetId;
+  if(f.targetType === 'branch'){
+    const p = plan(); const b = p.branches.find(x => x.id === f.targetId);
+    return (b && b.status === 'closed') ? 'stop-' + f.targetId : 'bh-' + f.targetId;
+  }
+  return null;
+}
+function findingTargetLine(p, f){
+  if(f.targetType === 'intent') return 'Goal';
+  if(f.targetType === 'decision'){
+    const fd = findDecision(p, f.targetId);
+    if(!fd) return 'Decision';
+    if(!fd.br.forkDecisionId) return 'Decision ' + (fd.idx + 1) + ' · ' + fd.dec.title;
+    return fd.br.name + ' · ' + fd.dec.title;
+  }
+  if(f.targetType === 'branch'){
+    const b = p.branches.find(x => x.id === f.targetId);
+    if(!b) return 'Path';
+    return 'Path · ' + b.name + (b.status === 'closed' ? ' (closed)' : '');
+  }
+  return '';
+}
+
+/* ── sidebar / topbar ──────────────────── */
+function renderSidebarList(){
+  const q = (S.ui.query || '').trim().toLowerCase();
+  const list = S.plans.filter(p => !q || planHaystack(p).includes(q));
+  const host = $('#planList');
+  host.innerHTML = list.map(p => {
+    const cnt = openFindings(p).length;
+    const dcount = p.branches.reduce((n, b) => n + b.decisions.length, 0);
+    const active = S.ui.view === 'plan' && S.ui.planId === p.id;
+    const sub = dcount + ' decision' + (dcount === 1 ? '' : 's') + ' · ' + (cnt ? '<span class="chk">' + cnt + ' to check</span>' : 'all calm');
+    return '<button class="plan-row' + (active ? ' active' : '') + '" data-act="openPlan" data-id="' + p.id + '">' +
+      '<span class="pt">' + esc(p.title) + '</span>' +
+      '<span class="ps">' + sub + '</span>' +
+    '</button>';
+  }).join('') || '<div class="plans-empty">' + (q ? 'No plan matches “' + esc(S.ui.query) + '”.' : 'No plans yet — start one above.') + '</div>';
+  const pc = $('#planCount'); if(pc) pc.textContent = S.plans.length;
+}
+function renderTopbar(){
+  const tb = $('#topbar'); if(!tb) return;
+  const openAll = totalOpen();
+  const menuBtn = '<button class="icon-btn menu-btn" data-act="toggleSidebar" aria-label="Open plans">' + ic('menu') + '</button>';
+  const p = plan();
+  let left = '', right = '';
+  if(S.ui.view === 'inbox'){
+    left = '<div class="crumbs"><span class="crumb-eyebrow">Challenger</span></div>';
+    right = '<div class="top-actions"><button class="pillbtn" data-act="runPass" id="runPassBtn">' + ic('sparkle', 'sp-ic') + ' <span>Check all plans</span></button></div>';
+  } else if(p){
+    left = '<div class="crumbs"><span class="crumb-eyebrow">Plan</span><span class="crumb-dash">/</span><span class="crumb-plan">' + esc(p.title) + '</span></div>';
+    right = '<div class="top-actions">' +
+      '<button class="pillbtn' + (openAll ? ' amber' : '') + '" data-act="openInbox" title="The Challenger checks your choices — open the list of things to check">' + ic('sparkle') + ' <span>Challenger</span>' + (openAll ? '<span class="badge">' + openAll + '</span>' : '') + '</button>' +
+      '<button class="pillbtn" data-act="recheck" id="recheckBtn">' + ic('refresh') + ' <span>Recheck</span></button>' +
+      '<div class="planmenu-wrap"><button class="icon-btn" data-act="togglePlanMenu" aria-label="Plan menu">' + ic('more') + '</button>' +
+        '<div class="planmenu" id="planMenu"><button class="danger" data-act="askDeletePlan">' + ic('trash') + 'Delete this plan</button></div>' +
+      '</div>' +
+    '</div>';
+  } else {
+    left = '<div class="crumbs"><span class="crumb-eyebrow">Plans</span></div>';
+  }
+  tb.innerHTML = menuBtn + left + right;
+  if(checking) setCheckingVisual();
+}
+function setCheckingVisual(){
+  if(S.ui.view === 'inbox'){
+    const b = $('#runPassBtn');
+    if(b){ b.disabled = true; b.innerHTML = ic('sparkle', 'spin') + ' <span>Reading…</span>'; }
+  } else {
+    const b = $('#recheckBtn');
+    if(b){ b.disabled = true; b.innerHTML = ic('refresh', 'spin') + ' <span>Reading…</span>'; }
+  }
+}
+function showThinking(text){
+  const t = $('#thinking'); if(!t) return;
+  const tx = $('#thinkingText'); if(tx) tx.textContent = text || 'Challenger is reading the plan…';
+  t.classList.add('show');
+}
+function hideThinking(){ const t = $('#thinking'); if(t) t.classList.remove('show'); }
+
+/* ── plan HTML ─────────────────────────── */
+function planHTML(p){
+  const main = mainBranch(p);
+  const vb = validBranches(p);
+  const ifnd = openFindingsFor(p, 'intent').length;
+  const flagHtml = ifnd ? '<button class="intent-flag" data-act="selectIntent">' + ic('sparkle') + ' ' + ifnd + ' thing' + (ifnd > 1 ? 's' : '') + ' to check</button>' : '';
+  const limitsHtml = p.intent.limits.length
+    ? '<span class="lim-key">Limits</span>' + p.intent.limits.map(l => '<span class="limit">' + ic('limit') + esc(l.text) + '</span>').join('')
+    : '';
+  const parts = [];
+  main.decisions.forEach((d, i) => parts.push(nodeHTML(p, main, d, i)));
+  parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add a decision">' +
+    '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add a decision' : 'Add the first decision') + '</span></button>');
+  vb.forEach(b => {
+    parts.push(bheadHTML(p, b));
+    b.decisions.forEach((d, i) => parts.push(nodeHTML(p, b, d, i)));
+    if(b.status === 'closed') parts.push(stopHTML(p, b));
+    else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a decision to this path">' +
+      '<span class="plus">' + ic('plus') + '</span><span>Add decision</span></button>');
+  });
+  return '' +
+    '<div class="hero">' +
+      '<div class="hero-eyebrow"><span>Goal</span><span class="edot"></span></div>' +
+      '<div class="intent-hit" role="button" tabindex="0" data-act="selectIntent" aria-label="Open the goal">' +
+        '<h1 class="hero-title">' + esc(p.intent.need) + '</h1>' +
+        ((limitsHtml || flagHtml) ? '<div class="limits">' + limitsHtml + flagHtml + '</div>' : '') +
+      '</div>' +
+    '</div>' +
+    '<div class="stem"></div>' +
+    '<div class="tree-outer"><div class="tree-box" id="treeBox"><div class="tree" id="tree">' +
+      '<svg class="wires" id="wires" aria-hidden="true"></svg>' +
+      parts.join('') +
+    '</div></div></div>' +
+    '<div class="swipe-hint">Swipe sideways to see the side paths</div>';
+}
+function nodeHTML(p, b, d, idx){
+  const isMain = !b.forkDecisionId;
+  const of = openFindingsFor(p, 'decision', d.id).sort((x, y) => new Date(y.raisedAt) - new Date(x.raisedAt));
+  let ignored = '';
+  if(d.notChosen && d.notChosen.length){
+    const shown = d.notChosen.slice(0, 2).map(n => '<span class="otag">' + esc(n.text) + '</span>').join('');
+    const more = d.notChosen.length > 2 ? '<span class="otag">+' + (d.notChosen.length - 2) + '</span>' : '';
+    ignored = '<div class="ignored"><span class="ign">Instead of</span><span class="otags">' + shown + more + '</span></div>';
+  }
+  let band = '';
+  if(of.length){
+    const f = of[0];
+    band = '<div class="findband"><span class="fico">' + ic('sparkle') + '</span><div><div class="fname">Challenger</div><div class="ftxt">' + esc(f.short || f.text) + '</div></div>' + (of.length > 1 ? '<span class="fmore">+' + (of.length - 1) + '</span>' : '') + '</div>';
+  }
+  return '<article class="node' + ((!isMain && b.status === 'closed') ? ' dim' : '') + '" role="button" tabindex="0" data-key="d-' + d.id + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '">' +
+    '<div class="meta"><span class="num">' + (isMain ? 'Decision ' + (idx + 1) : 'Branch decision') + '</span><span class="sep">·</span><span>' + fmtDate(d.date) + '</span></div>' +
+    '<h3>' + esc(d.title) + '</h3>' +
+    (d.why ? '<p class="why">' + esc(d.why) + '</p>' : '') +
+    ignored + band +
+  '</article>';
+}
+function bheadHTML(p, b){
+  const fn = openFindingsFor(p, 'branch', b.id).length;
+  return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Path: ' + esc(b.name) + '">' +
+    '<span class="btab"><span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span><span class="st">' + (b.status === 'closed' ? 'Closed' : 'Active') + '</span>' +
+    (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') + '</span>' +
+  '</div>';
+}
+function stopHTML(p, b){
+  const fn = openFindingsFor(p, 'branch', b.id).length;
+  return '<article class="stop" role="button" tabindex="0" data-key="stop-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Closed path: ' + esc(b.name) + '">' +
+    '<div class="smeta"><i></i><span>Closed</span><span>·</span><span>' + fmtDate(b.closedAt) + '</span></div>' +
+    '<p>' + esc(b.closedReason || 'No reason recorded.') + '</p>' +
+    (fn ? '<div class="sflag">' + ic('sparkle') + ' Challenger · ' + fn + ' check' + (fn > 1 ? 's' : '') + '</div>' : '') +
+    '<div class="reopen">Open path</div>' +
+  '</article>';
+}
+
+/* ── tree layout & wires ───────────────── */
+function layoutTree(animate){
+  const p = plan(); const tree = $('#tree'); const svg = $('#wires'); const box = $('#treeBox');
+  if(!p || !tree || !svg || !box) return;
+  const els = $$('#tree [data-key]');
+  const heights = {};
+  els.forEach(el => { heights[el.dataset.key] = el.offsetHeight; });
+  const main = mainBranch(p);
+  const positions = {};
+  const decPos = {};
+  let y = 0;
+  main.decisions.forEach(d => {
+    const k = 'd-' + d.id;
+    positions[k] = { col: 0, y: y };
+    decPos[d.id] = { col: 0, y: y, h: heights[k] || 0 };
+    y += (heights[k] || 0) + ROW_GAP;
+  });
+  positions['ghost'] = { col: 0, y: y };
+  const mainBottom = y + (heights['ghost'] || 0);
+  const laneIntervals = {};
+  laneIntervals[0] = [[0, mainBottom]];
+  const laneFree = (col, a, b) => {
+    const ints = laneIntervals[col] || [];
+    return !ints.some(s => a < s[1] + 26 && b > s[0] - 26);
+  };
+  const pushInt = (col, a, b) => { (laneIntervals[col] = laneIntervals[col] || []).push([a, b]); };
+  const bMeta = {};
+  const placed = new Set([main.id]);
+  const pending = p.branches.filter(b => b.id !== main.id && findDecision(p, b.forkDecisionId));
+  let mainForkCount = 0, guard = 0;
+  while(pending.length && guard++ < 80){
+    let progressed = false;
+    for(let i = 0; i < pending.length; i++){
+      const b = pending[i];
+      const fd = findDecision(p, b.forkDecisionId);
+      if(!fd){ pending.splice(i, 1); i--; continue; }
+      if(!placed.has(fd.br.id)) continue;
+      const startY = decPos[fd.dec.id].y + decPos[fd.dec.id].h + FORK_GAP;
+      const seq = [];
+      let yy = startY;
+      const hk = 'bh-' + b.id;
+      seq.push({ key: hk, y: yy });
+      yy += (heights[hk] || 0) + 18;
+      b.decisions.forEach((d, ix) => {
+        const k = 'd-' + d.id;
+        seq.push({ key: k, y: yy });
+        yy += (heights[k] || 0) + (ix < b.decisions.length - 1 ? ROW_GAP : 0);
+      });
+      const endKey = b.status === 'closed' ? 'stop-' + b.id : 'bg-' + b.id;
+      yy += 28;
+      seq.push({ key: endKey, y: yy });
+      yy += (heights[endKey] || 0);
+      const spanEnd = yy, spanStart = startY;
+      const parentCol = decPos[fd.dec.id].col;
+      let col = null;
+      if(parentCol !== 0){
+        const dir = Math.sign(parentCol);
+        for(let d = 1; d < 10 && col == null; d++){
+          const c = parentCol + dir * d;
+          if(laneFree(c, spanStart, spanEnd)) col = c;
+        }
+        if(col == null) col = parentCol + dir;
+      } else {
+        const firstDir = (mainForkCount % 2 === 0) ? 1 : -1;
+        for(let depth = 1; depth < 10 && col == null; depth++){
+          for(const dir of [firstDir, -firstDir]){
+            const c = dir * depth;
+            if(laneFree(c, spanStart, spanEnd)){ col = c; break; }
+          }
+        }
+        if(col == null) col = firstDir;
+        mainForkCount++;
+      }
+      pushInt(col, spanStart, spanEnd);
+      seq.forEach(it => { positions[it.key] = { col: col, y: it.y }; });
+      b.decisions.forEach(d => {
+        const k = 'd-' + d.id; const o = positions[k];
+        decPos[d.id] = { col: col, y: o.y, h: heights[k] || 0 };
+      });
+      bMeta[b.id] = { col: col, headY: startY, seq: seq };
+      placed.add(b.id); pending.splice(i, 1); i--;
+      progressed = true;
+    }
+    if(!progressed) break;
+  }
+  let maxAbsCol = 0, maxY = 0;
+  Object.keys(positions).forEach(k => {
+    const o = positions[k];
+    maxAbsCol = Math.max(maxAbsCol, Math.abs(o.col));
+    maxY = Math.max(maxY, o.y + (heights[k] || 0));
+  });
+  const W = 2 * (maxAbsCol * PITCH + CARD_W / 2);
+  const H = maxY + 24;
+  const trunkX = W / 2;
+  const colX = c => trunkX + c * PITCH;
+  canvasW = W; canvasH = H;
+  els.forEach(el => {
+    const k = el.dataset.key; const o = positions[k];
+    if(!o){ el.style.display = 'none'; return; }
+    el.style.left = (colX(o.col) - CARD_W / 2) + 'px';
+    el.style.top = o.y + 'px';
+  });
+  const rnd = n => Math.round(n * 10) / 10;
+  const mainP = [], activeP = [], closedP = [];
+  let prev = null;
+  main.decisions.forEach(d => {
+    const k = 'd-' + d.id; const o = positions[k]; if(!o) return;
+    if(prev) mainP.push('<path class="w-main" d="M ' + rnd(trunkX) + ' ' + rnd(prev.y + prev.h) + ' V ' + rnd(o.y) + '"/>');
+    prev = { y: o.y, h: heights[k] || 0 };
+  });
+  const g = positions['ghost'];
+  if(prev && g) mainP.push('<path class="w-main" d="M ' + rnd(trunkX) + ' ' + rnd(prev.y + prev.h) + ' V ' + rnd(g.y) + '"/>');
+  p.branches.forEach(b => {
+    const m = bMeta[b.id]; if(!m) return;
+    const x = colX(m.col);
+    const fd = findDecision(p, b.forkDecisionId); if(!fd) return;
+    const fp = decPos[fd.dec.id]; if(!fp) return;
+    const fx = colX(fp.col), fy = fp.y + fp.h;
+    const dy = (m.headY - fy) * 0.5;
+    const closed = b.status === 'closed';
+    const forkPath = '<path class="w-fork' + (closed ? ' closed' : '') + '" d="M ' + rnd(fx) + ' ' + rnd(fy) + ' C ' + rnd(fx) + ' ' + rnd(fy + dy) + ', ' + rnd(x) + ' ' + rnd(m.headY - dy) + ', ' + rnd(x) + ' ' + rnd(m.headY) + '"/>';
+    const dot = '<circle cx="' + rnd(fx) + '" cy="' + rnd(fy) + '" r="2.8" fill="' + (closed ? '#A99E8B' : '#443C30') + '"/>';
+    const lane = [];
+    for(let i = 0; i < m.seq.length - 1; i++){
+      const a = m.seq[i], c = m.seq[i + 1];
+      lane.push('<path class="w-lane' + (closed ? ' closed' : '') + '" d="M ' + rnd(x) + ' ' + rnd(a.y + (heights[a.key] || 0)) + ' V ' + rnd(c.y) + '"/>');
+    }
+    (closed ? closedP : activeP).push(forkPath + dot + lane.join(''));
+  });
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  svg.innerHTML = closedP.join('') + mainP.join('') + activeP.join('');
+  tree.style.width = W + 'px'; tree.style.height = H + 'px';
+  box.style.width = '0px'; box.style.height = '0px';
+  applyScale();
+  const order = els.filter(el => el.style.display !== 'none').sort((a, b) => {
+    const ya = parseFloat(a.style.top) || 0, yb = parseFloat(b.style.top) || 0;
+    if(Math.abs(ya - yb) > 4) return ya - yb;
+    return (parseFloat(a.style.left) || 0) - (parseFloat(b.style.left) || 0);
+  });
+  order.forEach((el, i) => el.style.setProperty('--i', i));
+  tree.classList.toggle('animate', !!animate);
+  const outer = tree.closest('.tree-outer');
+  if(outer && outer.scrollWidth > outer.clientWidth + 2){
+    outer.scrollLeft = Math.round((outer.scrollWidth - outer.clientWidth) / 2);
+  }
+}
+function applyScale(){
+  const tree = $('#tree'); const box = $('#treeBox'); if(!tree || !box || !canvasW) return;
+  const outer = tree.closest('.tree-outer');
+  let avail = 1000;
+  if(outer){
+    const cs = getComputedStyle(outer);
+    avail = Math.max(200, outer.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+  }
+  const s = Math.max(MIN_SCALE, Math.min(1, avail / canvasW));
+  tree.style.transform = 'scale(' + s + ')';
+  box.style.width = (canvasW * s) + 'px';
+  box.style.height = (canvasH * s) + 'px';
+}
+
+/* ── stage rendering ───────────────────── */
+function stageEmptyHTML(){
+  return '<div class="stage-empty">' +
+    '<div class="star">' + ic('sparkle') + '</div>' +
+    '<h2>No plans yet.</h2>' +
+    '<p>Start a plan, or let the Challenger turn a session into one.</p>' +
+    '<button class="btn primary" data-act="openNewPlan">New plan</button>' +
+  '</div>';
+}
+function renderStagePlan(opts){
+  opts = opts || {};
+  const p = plan(); const stage = $('#stage');
+  if(!p){ stage.innerHTML = stageEmptyHTML(); canvasW = 0; return; }
+  const keep = stage.scrollTop;
+  stage.innerHTML = planHTML(p);
+  layoutTree(!!opts.animate);
+  stage.style.scrollBehavior = 'auto';
+  if(opts.scrollTop != null) stage.scrollTop = opts.scrollTop;
+  else if(opts.keepScroll) stage.scrollTop = keep;
+  else stage.scrollTop = 0;
+  stage.style.scrollBehavior = '';
+  syncSelection();
+}
+function renderStageInbox(opts){
+  opts = opts || {};
+  const stage = $('#stage');
+  const keep = stage.scrollTop;
+  stage.innerHTML = inboxHTML();
+  stage.style.scrollBehavior = 'auto';
+  stage.scrollTop = opts.keep ? keep : 0;
+  stage.style.scrollBehavior = '';
+}
+function commit(opts){
+  opts = opts || {};
+  const p = plan(); if(p) p.updatedAt = nowISO();
+  save();
+  renderSidebarList(); renderTopbar();
+  if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
+  else renderStagePlan({ animate: false, keepScroll: true });
+  renderInspector();
+  if(opts.focusId){
+    requestAnimationFrame(() => {
+      const el = document.querySelector('#stage [data-key="d-' + opts.focusId + '"]');
+      if(el) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    });
+  }
+}
+
+/* ── inbox ─────────────────────────────── */
+function inboxHTML(){
+  const all = [];
+  S.plans.forEach(p => p.findings.filter(f => f.state === 'open').forEach(f => all.push({ p: p, f: f })));
+  all.sort((a, b) => new Date(b.f.raisedAt) - new Date(a.f.raisedAt));
+  const resolvedCount = S.plans.reduce((n, p) => n + p.findings.filter(f => f.state === 'resolved').length, 0);
+  const last = S.plans.map(p => p.lastCheckedAt).filter(Boolean).sort().pop();
+  const n = all.length;
+  const title = n ? (n <= 10 ? numWord(n) + ' thing' + (n === 1 ? '' : 's') + ' worth a look.' : n + ' things worth a look.') : 'All quiet.';
+  return '<div class="inbox">' +
+    '<div class="inbox-eyebrow">' + ic('sparkle') + '<span>Challenger</span></div>' +
+    '<h1>' + title + '</h1>' +
+    '<p class="lead">' + (n ? 'The Challenger reads the plan and speaks only when something could change a choice.' : 'Nothing can change a choice today. The Challenger will speak when something can.') + '</p>' +
+    '<div class="inbox-meta">' +
+      '<span>' + n + ' open</span>' +
+      (last ? '<span>Last check ' + relTime(last) + '</span>' : '') +
+      (resolvedCount ? '<span>' + resolvedCount + ' resolved</span>' : '') +
+    '</div>' +
+    (n ? all.map(x => findingCardInbox(x.p, x.f)).join('') : '') +
+    (n ? '<div class="resolved-line">' + ic('sparkle') + ' The Challenger stays quiet unless something could change a choice.</div>' : '') +
+  '</div>';
+}
+function findingCardInbox(p, f){
+  const b = f.targetType === 'branch' ? p.branches.find(x => x.id === f.targetId) : null;
+  const closedBranch = b && b.status === 'closed';
+  return '<article class="finding" role="button" tabindex="0" data-act="openFinding" data-fid="' + f.id + '">' +
+    '<div class="fm"><span class="plan">' + esc(p.title) + '</span><span class="sep">·</span><span class="tg">' + esc(findingTargetLine(p, f)) + '</span><span class="time">' + relTime(f.raisedAt) + '</span></div>' +
+    '<p class="ft">' + esc(f.text) + '</p>' +
+    '<div class="frow">' +
+      (closedBranch ? '<button class="btn accent sm" data-act="reopenFromFinding" data-fid="' + f.id + '">' + ic('fork') + ' Reopen path</button>' : '') +
+      '<span class="link">Open in plan ' + ic('arrow') + '</span>' +
+    '</div>' +
+  '</article>';
+}
+
+/* ── selection ─────────────────────────── */
+function syncSelection(){
+  $$('#stage .selected').forEach(el => el.classList.remove('selected'));
+  const hero = $('#stage .hero'); if(hero) hero.classList.remove('sel');
+  if(!selection || !plan()) return;
+  if(selection.type === 'intent'){
+    if(hero) hero.classList.add('sel');
+    const hit = $('#stage .intent-hit'); if(hit) hit.classList.add('selected');
+  } else if(selection.type === 'decision'){
+    const el = document.querySelector('#stage .node[data-id="' + selection.id + '"]');
+    if(el) el.classList.add('selected');
+  } else if(selection.type === 'branch'){
+    const bh = document.querySelector('#stage .bhead[data-id="' + selection.id + '"]');
+    if(bh) bh.classList.add('selected');
+    const st = document.querySelector('#stage .stop[data-id="' + selection.id + '"]');
+    if(st) st.classList.add('selected');
+  } else if(selection.type === 'compose'){
+    const p = plan(); const b = p.branches.find(x => x.id === selection.branchId);
+    if(b && b.forkDecisionId){
+      const bh = document.querySelector('#stage .bhead[data-id="' + b.id + '"]');
+      if(bh) bh.classList.add('selected');
+    } else {
+      const gh = document.querySelector('#stage .ghost[data-key="ghost"]');
+      if(gh) gh.classList.add('selected');
+    }
+  }
+}
+function selectBy(type, id){
+  selection = { type: type, id: id }; draft = null;
+  syncSelection(); renderInspector();
+}
+function selectIntent(){ selection = { type: 'intent' }; draft = null; syncSelection(); renderInspector(); }
+function closeInspector(){ selection = null; draft = null; syncSelection(); renderInspector(); }
+function scrollToEl(sel){
+  requestAnimationFrame(() => {
+    const el = document.querySelector(sel);
+    if(el) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  });
+}
+
+/* ── inspector ─────────────────────────── */
+let shiftTimer = null;
+function updateInspectorShift(has){
+  const wide = window.innerWidth >= 1280;
+  $('#main').classList.toggle('insp-open', !!(has && wide));
+  $('#app').classList.toggle('has-insp', !!(has && wide));
+  clearTimeout(shiftTimer);
+  shiftTimer = setTimeout(function(){
+    if(S.ui.view === 'plan' && $('#tree')){
+      applyScale();
+      if(selection){
+        const el = document.querySelector('#stage .node.selected') || document.querySelector('#stage .stop.selected') || document.querySelector('#stage .bhead.selected');
+        const st = $('#stage');
+        if(el && st){
+          const r = el.getBoundingClientRect(); const s = st.getBoundingClientRect();
+          if(r.top < s.top + 10 || r.bottom > s.bottom - 10 || r.left < s.left + 4 || r.right > s.right - 4){
+            el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          }
+        }
+      }
+    }
+  }, 470);
+}
+function renderInspector(){
+  const insp = $('#inspector');
+  const has = !!(draft || selection);
+  if(!has){ insp.classList.remove('open'); insp.setAttribute('aria-hidden', 'true'); lastInspKey = ''; updateInspectorShift(false); return; }
+  const html = draft ? editorHTML(draft) : selectionHTML();
+  if(!html){ insp.classList.remove('open'); insp.setAttribute('aria-hidden', 'true'); updateInspectorShift(false); return; }
+  const prevBody = insp.querySelector('.insp-body');
+  const prevTop = prevBody ? prevBody.scrollTop : 0;
+  const key = draft ? ('d:' + draft.kind + ':' + (draft.id || draft.branchId || draft.forkId || '')) : ('s:' + selection.type + ':' + (selection.id || ''));
+  const same = key === lastInspKey;
+  insp.innerHTML = html;
+  insp.classList.add('open'); insp.setAttribute('aria-hidden', 'false');
+  updateInspectorShift(true);
+  if(same && prevTop){ const nb = insp.querySelector('.insp-body'); if(nb) nb.scrollTop = prevTop; }
+  lastInspKey = key;
+}
+function selectionHTML(){
+  if(!selection || !plan()) return '';
+  const p = plan();
+  if(selection.type === 'intent') return intentInspector(p);
+  if(selection.type === 'decision'){
+    const fd = findDecision(p, selection.id); if(!fd) return '';
+    return decisionInspector(p, fd);
+  }
+  if(selection.type === 'branch'){
+    const b = p.branches.find(x => x.id === selection.id); if(!b) return '';
+    return branchInspector(p, b);
+  }
+  return '';
+}
+function findingsBlock(p, type, id){
+  const fs = allFindingsFor(p, type, id);
+  if(!fs.length) return '<p class="quiet">Nothing open here.</p>';
+  const open = fs.filter(f => f.state === 'open');
+  const res = fs.filter(f => f.state === 'resolved');
+  return open.concat(res).map(f => {
+    const isOpen = f.state === 'open';
+    return '<div class="fcard' + (isOpen ? '' : ' resolved') + '">' +
+      '<p class="ft">' + esc(f.text) + '</p>' +
+      (f.state === 'resolved' && f.resolution ? '<div class="fres">' + esc(f.resolution) + '</div>' : '') +
+      '<div class="fm">' + ic('sparkle') + '<span>Challenger · ' + (isOpen ? 'raised ' + relTime(f.raisedAt) : 'resolved ' + relTime(f.resolvedAt)) + '</span>' +
+        (isOpen ? '<button class="act" data-act="resolveFinding" data-fid="' + f.id + '">Mark resolved</button>' : '') +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+function assRow(a){
+  const due = !!(a.recheckBy && isOverdue(a.recheckBy) && (!a.checkedAt || new Date(a.checkedAt) < new Date(a.recheckBy)));
+  const held = !!a.checkedAt && !due;
+  let meta;
+  if(due) meta = 'Check was due ' + rel(a.recheckBy);
+  else if(a.checkedAt) meta = 'Checked ' + rel(a.checkedAt);
+  else if(a.recheckBy) meta = 'Check due ' + rel(a.recheckBy);
+  else meta = 'No check yet';
+  return '<div class="ass ' + (due ? 'due' : held ? 'held' : '') + '">' +
+    '<span class="amark"></span>' +
+    '<div><div class="at">' + esc(a.text) + '</div><div class="am">' + meta + '</div></div>' +
+  '</div>';
+}
+function ncRow(n){
+  return '<div class="nc"><span class="xmark">—</span><div><div class="t">' + esc(n.text) + '</div>' + (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') + '</div></div>';
+}
+function inspHead(eyebrow, dotCls, closeAct){
+  return '<div class="insp-head">' +
+    '<div class="insp-eyebrow"><span class="dot' + (dotCls ? ' ' + dotCls : '') + '"></span><span>' + eyebrow + '</span></div>' +
+    '<button class="icon-btn" data-act="' + (closeAct || 'closeInspector') + '" aria-label="Close">' + ic('x') + '</button>' +
+  '</div>';
+}
+function decisionInspector(p, fd){
+  const dec = fd.dec, br = fd.br;
+  const isMain = !br.forkDecisionId;
+  const eyebrow = isMain ? ('Decision ' + (fd.idx + 1) + ' <span class="sep">·</span> ' + fmtDate(dec.date)) : (esc(br.name) + ' <span class="sep">·</span> ' + fmtDate(dec.date));
+  const dotCls = openFindingsFor(p, 'decision', dec.id).length ? 'amber' : '';
+  return inspHead(eyebrow, dotCls) +
+    '<div class="insp-body">' +
+      '<h2 class="insp-title">' + esc(dec.title) + '</h2>' +
+      '<div class="insp-sub">' + (isMain ? 'On the main path' : 'On the path “' + esc(br.name) + '”' + (br.status === 'closed' ? ' · closed' : '')) + '</div>' +
+      '<section class="insp-sec"><h3 class="lbl">Why this choice</h3>' + (dec.why ? '<p class="prose">' + esc(dec.why) + '</p>' : '<p class="quiet">No reason written down yet.</p>') + '</section>' +
+      (dec.detail ? '<section class="insp-sec"><h3 class="lbl">More detail</h3><p class="prose">' + esc(dec.detail) + '</p></section>' : '') +
+      '<section class="insp-sec"><h3 class="lbl">What it assumes</h3>' + (dec.assumptions.length ? dec.assumptions.map(assRow).join('') : '<p class="quiet">Nothing written down yet. Edit to add one.</p>') + '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Instead of</h3>' + (dec.notChosen.length ? dec.notChosen.map(ncRow).join('') : '<p class="quiet">Nothing ignored here.</p>') + '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + '</section>' +
+    '</div>' +
+    '<div class="insp-foot">' +
+      '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Branch from here</button>' +
+      '<button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>' +
+      '<button class="btn" data-act="editDecision">' + ic('edit') + ' Edit</button>' +
+    '</div>';
+}
+function intentInspector(p){
+  const fsOpen = openFindingsFor(p, 'intent').length;
+  return inspHead('Goal <span class="sep">·</span> ' + esc(p.title), fsOpen ? 'amber' : '') +
+    '<div class="insp-body">' +
+      '<h2 class="insp-title">' + esc(p.intent.need) + '</h2>' +
+      '<div class="insp-sub">Created ' + fmtDateLong(p.intent.createdAt) + (p.intent.updatedAt ? ' · edited ' + rel(p.intent.updatedAt) : '') + '</div>' +
+      '<section class="insp-sec"><h3 class="lbl">Limits</h3>' +
+        (p.intent.limits.length ? '<div class="ilimits">' + p.intent.limits.map(l => '<div class="ilimit">' + ic('limit') + '<span>' + esc(l.text) + '</span></div>').join('') + '</div>' : '<p class="quiet">No limits written down. Limits keep a plan honest.</p>') +
+      '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'intent', p.id) + '</section>' +
+    '</div>' +
+    '<div class="insp-foot">' +
+      '<button class="btn primary grow" data-act="editIntent">' + ic('edit') + ' Edit goal</button>' +
+      '<button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>' +
+    '</div>';
+}
+function branchInspector(p, b){
+  const isClosed = b.status === 'closed';
+  const fd = b.forkDecisionId ? findDecision(p, b.forkDecisionId) : null;
+  const sub = fd ? ('Forks from decision ' + (fd.idx + 1) + ' — ' + esc(fd.dec.title)) : 'The main spine';
+  const fs = allFindingsFor(p, 'branch', b.id);
+  const footer = isClosed
+    ? '<button class="btn accent grow" data-act="reopenBranch">' + ic('fork') + ' Reopen path</button><button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>'
+    : '<button class="btn primary grow" data-act="addDecision" data-branch="' + b.id + '">' + ic('plus') + ' Add decision</button><button class="btn" data-act="startCloseBranch">Close this path</button>';
+  let body = '';
+  if(isClosed){
+    body += '<section class="insp-sec"><h3 class="lbl">Why this path stopped</h3>' +
+      '<p class="prose">' + esc(b.closedReason || 'No reason recorded.') + '</p>' +
+      '<div class="insp-sub">Closed ' + fmtDateLong(b.closedAt) + ' · ' + rel(b.closedAt) + (b.reopenedAt ? ' · reopened ' + rel(b.reopenedAt) : '') + '</div></section>';
+  } else if(b.reopenedAt){
+    body += '<section class="insp-sec"><h3 class="lbl">History</h3><p class="quiet">Reopened ' + rel(b.reopenedAt) + '. It was closed because: ' + esc(b.closedReason || 'no reason recorded') + '</p></section>';
+  }
+  if(b.decisions.length){
+    body += '<section class="insp-sec"><h3 class="lbl">On this path</h3><div class="plist">' +
+      b.decisions.map((d, i) => '<button data-act="selectDecisionJump" data-id="' + d.id + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(d.title) + '</span></button>').join('') +
+      '</div></section>';
+  }
+  if(fs.length) body += '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'branch', b.id) + '</section>';
+  const dotCls = openFindingsFor(p, 'branch', b.id).length ? 'amber' : (isClosed ? 'faint' : '');
+  return inspHead('Path <span class="sep">·</span> ' + (isClosed ? 'Closed' : 'Active'), dotCls) +
+    '<div class="insp-body">' +
+      '<h2 class="insp-title">' + esc(b.forkDecisionId ? b.name : 'Main path') + '</h2>' +
+      '<div class="insp-sub">' + sub + '</div>' +
+      body +
+    '</div>' +
+    '<div class="insp-foot">' + footer + '</div>';
+}
+
+/* ── editors ───────────────────────────── */
+function editorHTML(d){
+  const p = plan();
+  let eyebrow = '', title = '', note = '', body = '', saveLabel = 'Save';
+  if(d.kind === 'editDecision'){
+    const loc = findDecision(p, d.id);
+    eyebrow = 'Edit <span class="sep">·</span> ' + (loc ? (loc.br.forkDecisionId ? esc(loc.br.name) : 'Decision ' + (loc.idx + 1)) : 'Decision');
+    saveLabel = 'Save decision';
+    body =
+      '<div class="field"><label>Decision</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What was chosen, in a few words"></div>' +
+      '<div class="field"><label>Why this choice</label><textarea class="input" data-df="why" rows="3" placeholder="The reason in one plain sentence">' + esc(d.why) + '</textarea></div>' +
+      '<div class="field"><label>More detail <span class="opt">optional</span></label><textarea class="input" data-df="detail" rows="3" placeholder="Extra context — shown only when someone opens the choice">' + esc(d.detail) + '</textarea></div>' +
+      '<div class="field"><label>Date</label><input class="input" type="date" data-df="date" value="' + esc(d.date) + '"></div>' +
+      '<div class="field"><label>What it assumes</label>' +
+        d.assumptions.map((a, i) =>
+          '<div class="edititem">' +
+            '<div class="formrow"><input class="input" data-arr="assumptions" data-sub="text" data-ix="' + i + '" value="' + esc(a.text) + '" placeholder="Assumption"><button class="xbtn" data-act="draftDelAss" data-ix="' + i + '" aria-label="Remove assumption">×</button></div>' +
+            '<div class="formrow"><input class="input narrow" type="date" data-arr="assumptions" data-sub="due" data-ix="' + i + '" value="' + esc(a.due) + '"><span class="hintlabel">' + (a.checked ? 'Checked ' + fmtDate(a.checked) : 'Check by (optional)') + '</span></div>' +
+          '</div>'
+        ).join('') +
+        '<button class="addlink" data-act="draftAddAss">+ Add assumption</button>' +
+      '</div>' +
+      '<div class="field"><label>Instead of <span class="opt">options you ignored</span></label>' +
+        d.notChosen.map((n, i) =>
+          '<div class="edititem">' +
+            '<div class="formrow"><input class="input" data-arr="notChosen" data-sub="text" data-ix="' + i + '" value="' + esc(n.text) + '" placeholder="Option you ignored"><button class="xbtn" data-act="draftDelNc" data-ix="' + i + '" aria-label="Remove option">×</button></div>' +
+            '<div class="formrow"><input class="input" data-arr="notChosen" data-sub="why" data-ix="' + i + '" value="' + esc(n.why || '') + '" placeholder="Why you ignored it"></div>' +
+          '</div>'
+        ).join('') +
+        '<button class="addlink" data-act="draftAddNc">+ Add an ignored option</button>' +
+      '</div>';
+  } else if(d.kind === 'addDecision'){
+    const b = p.branches.find(x => x.id === d.branchId);
+    eyebrow = 'New decision <span class="sep">·</span> ' + (b && b.forkDecisionId ? esc(b.name) : 'Main path');
+    saveLabel = 'Add decision';
+    body =
+      '<div class="field"><label>Decision</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What was chosen, in a few words"></div>' +
+      '<div class="field"><label>Why this choice</label><textarea class="input" data-df="why" rows="3" placeholder="The reason in one plain sentence">' + esc(d.why) + '</textarea></div>' +
+      '<div class="field"><label>What it assumes <span class="opt">optional · one per line</span></label><textarea class="input" data-df="assumptionsText" rows="3" placeholder="e.g. A buyer will pay before seeing a unit">' + esc(d.assumptionsText) + '</textarea></div>';
+  } else if(d.kind === 'newBranch'){
+    const loc = findDecision(p, d.forkId);
+    eyebrow = 'New path <span class="sep">·</span> ' + (loc ? 'from choice ' + (loc.idx + 1) : 'branch');
+    note = loc ? 'A new path starts from “' + esc(loc.dec.title) + '”. The main path stays as it is.' : '';
+    saveLabel = 'Create path';
+    body =
+      (note ? '<p class="editor-note">' + note + '</p>' : '') +
+      '<div class="field"><label>Name this path</label><input class="input" data-df="name" value="' + esc(d.name) + '" placeholder="e.g. Start with shops"></div>' +
+      '<div class="field"><label>First decision on it</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What would you do differently?"></div>' +
+      '<div class="field"><label>Why this choice</label><textarea class="input" data-df="why" rows="3" placeholder="The reason in one plain sentence">' + esc(d.why) + '</textarea></div>';
+  } else if(d.kind === 'editIntent'){
+    eyebrow = 'Edit goal';
+    saveLabel = 'Save goal';
+    body =
+      '<div class="field"><label>The goal, in plain words</label><textarea class="input" data-df="need" rows="4">' + esc(d.need) + '</textarea></div>' +
+      '<div class="field"><label>Limits</label>' +
+        d.limits.map((l, i) =>
+          '<div class="formrow"><input class="input" data-df="limit" data-ix="' + i + '" value="' + esc(l.text) + '" placeholder="e.g. No debt"><button class="xbtn" data-act="draftDelLimit" data-ix="' + i + '" aria-label="Remove limit">×</button></div>'
+        ).join('') +
+        '<button class="addlink" data-act="draftAddLimit">+ Add a limit</button>' +
+      '</div>';
+  } else if(d.kind === 'closeBranch'){
+    const b = p.branches.find(x => x.id === d.branchId);
+    eyebrow = 'Close path';
+    title = b ? esc(b.name) : '';
+    note = 'The path stops here. Its reason stays on the tree, so “why did we stop?” always has an answer.';
+    saveLabel = 'Close this path';
+    body =
+      '<p class="editor-note">' + note + '</p>' +
+      '<div class="field"><label>Why does this path stop?</label><textarea class="input" data-df="reason" rows="4" placeholder="The reason it stopped">' + esc(d.reason) + '</textarea></div>';
+  }
+  return inspHead(eyebrow, 'amber', 'cancelDraft') +
+    '<div class="insp-body">' +
+      (title ? '<h2 class="insp-title sm">' + title + '</h2>' : '') +
+      body +
+    '</div>' +
+    '<div class="insp-foot">' +
+      '<button class="btn" data-act="cancelDraft">Cancel</button>' +
+      '<button class="btn primary grow" data-act="saveDraft">' + saveLabel + '</button>' +
+    '</div>';
+}
+function focusDraftField(names){
+  requestAnimationFrame(() => {
+    for(const n of names){
+      const el = document.querySelector('#inspector [data-df="' + n + '"]');
+      if(el){ el.focus(); if(el.select) el.select(); return; }
+    }
+  });
+}
+function startEditDecision(){
+  const p = plan(); if(!selection || selection.type !== 'decision') return;
+  const fd = findDecision(p, selection.id); if(!fd) return;
+  const d = fd.dec;
+  draft = {
+    kind: 'editDecision', id: d.id, title: d.title, why: d.why || '', detail: d.detail || '', date: toDateInput(d.date),
+    assumptions: d.assumptions.map(a => ({ id: a.id, text: a.text, due: toDateInput(a.recheckBy), checked: a.checkedAt || null })),
+    notChosen: d.notChosen.map(n => ({ text: n.text, why: n.why || '' }))
+  };
+  renderInspector(); focusDraftField(['title']);
+}
+function startEditIntent(){
+  const p = plan();
+  draft = { kind: 'editIntent', need: p.intent.need, limits: p.intent.limits.map(l => ({ id: l.id, text: l.text })) };
+  renderInspector(); focusDraftField(['need']);
+}
+function startNewBranch(){
+  const p = plan(); if(!selection || selection.type !== 'decision') return;
+  const fd = findDecision(p, selection.id); if(!fd) return;
+  draft = { kind: 'newBranch', forkId: selection.id, name: '', title: '', why: '' };
+  renderInspector(); focusDraftField(['name']);
+}
+function startAddDecision(branchId){
+  const p = plan(); if(!p) return;
+  const b = p.branches.find(x => x.id === branchId) || mainBranch(p);
+  const backSel = b.forkDecisionId ? { type: 'branch', id: b.id } : null;
+  draft = { kind: 'addDecision', branchId: b.id, title: '', why: '', assumptionsText: '', backSel: backSel };
+  selection = { type: 'compose', branchId: b.id };
+  syncSelection(); renderInspector(); focusDraftField(['title']);
+}
+function startCloseBranch(){
+  if(!selection || selection.type !== 'branch') return;
+  draft = { kind: 'closeBranch', branchId: selection.id, reason: '' };
+  renderInspector(); focusDraftField(['reason']);
+}
+function cancelDraft(){
+  if(!draft){ closeInspector(); return; }
+  const back = draft.backSel !== undefined ? draft.backSel : selection;
+  draft = null; selection = back || null;
+  syncSelection(); renderInspector();
+}
+function saveDraft(){
+  if(!draft) return;
+  const p = plan(); const k = draft.kind;
+  if(k === 'editDecision'){
+    if(!draft.title.trim()){ toast('A decision needs a title.'); return; }
+    const fd = findDecision(p, draft.id); if(!fd) return;
+    const d = fd.dec;
+    d.title = clean(draft.title, 90);
+    d.why = clean(draft.why, 200);
+    d.detail = clean(draft.detail, 600);
+    d.date = fromDateInput(draft.date) || d.date;
+    d.assumptions = draft.assumptions.filter(a => a.text.trim()).map(a => ({
+      id: a.id || uid('a'), text: clean(a.text, 140), checkedAt: a.checked || null, recheckBy: fromDateInput(a.due) || null
+    }));
+    d.notChosen = draft.notChosen.filter(n => n.text.trim()).map(n => ({ text: clean(n.text, 60), why: clean(n.why, 110) }));
+    d.editedAt = nowISO();
+    draft = null; commit(); toast('Decision saved.');
+  } else if(k === 'addDecision'){
+    if(!draft.title.trim()){ toast('Name the decision in a few words.'); return; }
+    const b = p.branches.find(x => x.id === draft.branchId); if(!b) return;
+    const nd = {
+      id: uid('d'), title: clean(draft.title, 90), date: nowISO(), why: clean(draft.why, 200), detail: '',
+      assumptions: (draft.assumptionsText || '').split('\n').map(s => clean(s, 140)).filter(Boolean).map(t => ({ id: uid('a'), text: t, checkedAt: null, recheckBy: null })),
+      notChosen: []
+    };
+    b.decisions.push(nd);
+    selection = { type: 'decision', id: nd.id }; draft = null;
+    commit({ focusId: nd.id });
+    toast('Decision added to the path.');
+  } else if(k === 'newBranch'){
+    if(!draft.name.trim()){ toast('Name the new path.'); return; }
+    if(!draft.title.trim()){ toast('Give the new path its first decision.'); return; }
+    const bid = uid('b'), did = uid('d');
+    p.branches.push({
+      id: bid, name: clean(draft.name, 50), forkDecisionId: draft.forkId, status: 'active',
+      closedReason: null, closedAt: null, reopenedAt: null,
+      decisions: [{ id: did, title: clean(draft.title, 90), date: nowISO(), why: clean(draft.why, 200), detail: '', assumptions: [], notChosen: [] }]
+    });
+    selection = { type: 'decision', id: did }; draft = null;
+    commit({ focusId: did });
+    toast('Path created — it runs beside the main one.');
+  } else if(k === 'editIntent'){
+    if(!draft.need.trim()){ toast('The goal needs a sentence.'); return; }
+    p.intent.need = clean(draft.need, 320);
+    p.intent.limits = draft.limits.filter(l => l.text.trim()).map(l => ({ id: l.id || uid('l'), text: clean(l.text, 70) }));
+    p.intent.updatedAt = nowISO();
+    draft = null; commit(); toast('Goal saved.');
+  } else if(k === 'closeBranch'){
+    if(!draft.reason.trim()){ toast('Write why this path stops.'); return; }
+    const b = p.branches.find(x => x.id === draft.branchId); if(!b) return;
+    b.status = 'closed'; b.closedAt = nowISO(); b.closedReason = clean(draft.reason, 200); b.reopenedAt = null;
+    draft = null; commit(); toast('Path closed — its reason stays on the tree.');
+  }
+}
+function draftAddAss(){ if(!draft || !draft.assumptions) return; draft.assumptions.push({ id: null, text: '', due: '', checked: null }); renderInspector(); const els = $$('#inspector [data-arr="assumptions"][data-sub="text"]'); if(els.length) els[els.length - 1].focus(); }
+function draftDelAss(i){ if(!draft || !draft.assumptions) return; draft.assumptions.splice(i, 1); renderInspector(); }
+function draftAddNc(){ if(!draft || !draft.notChosen) return; draft.notChosen.push({ text: '', why: '' }); renderInspector(); const els = $$('#inspector [data-arr="notChosen"][data-sub="text"]'); if(els.length) els[els.length - 1].focus(); }
+function draftDelNc(i){ if(!draft || !draft.notChosen) return; draft.notChosen.splice(i, 1); renderInspector(); }
+function draftAddLimit(){ if(!draft || !draft.limits) return; draft.limits.push({ id: null, text: '' }); renderInspector(); const els = $$('#inspector [data-df="limit"]'); if(els.length) els[els.length - 1].focus(); }
+function draftDelLimit(i){ if(!draft || !draft.limits) return; draft.limits.splice(i, 1); renderInspector(); }
+
+/* ── AI: DeepSeek client & prompts ─────── */
+async function aiChat(messages, opts){
+  opts = opts || {};
+  const st = S.settings || {};
+  const key = (opts.key || st.apiKey || '').trim();
+  if(!key) throw new Error('No DeepSeek key');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeout || 90000);
+  let res;
+  const body = {
+    model: opts.model || st.model || DEFAULT_MODEL,
+    messages: messages,
+    temperature: opts.temperature == null ? 0.3 : opts.temperature,
+    max_tokens: opts.max_tokens || 1500,
+    response_format: opts.json === false ? undefined : { type: 'json_object' },
+    stream: false
+  };
+  // Structured tasks (Challenger checks, session drafts) are faster and cleaner without deep reasoning.
+  if(!opts.thinking) body.thinking = { type: 'disabled' };
+  try{
+    res = await fetch(AI_BASE + '/chat/completions', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify(body)
+    });
+  }catch(err){
+    clearTimeout(timer);
+    throw new Error(err && err.name === 'AbortError' ? 'DeepSeek took too long to answer.' : 'Could not reach DeepSeek.');
+  }
+  clearTimeout(timer);
+  let data = null;
+  try{ data = await res.json(); }catch(e){}
+  if(!res.ok){
+    const msg = data && data.error && data.error.message ? String(data.error.message) : ('DeepSeek error ' + res.status);
+    throw new Error(msg.slice(0, 160));
+  }
+  const content = data && data.choices && data.choices[0] && data.choices[0].message ? (data.choices[0].message.content || '') : '';
+  if(opts.json === false) return content;
+  return parseJsonLoose(content);
+}
+
+const CHALLENGER_SYSTEM = [
+  'You are the Challenger inside the "Living Plan" app.',
+  'A plan has a GOAL, LIMITS, a MAIN PATH of decisions, and BRANCHES (some closed with a reason).',
+  'Flag only things that could change a decision. Staying quiet is normal: return 0 findings when nothing could change a choice.',
+  'Rules:',
+  '- Return 0 to 2 findings. Never pad.',
+  '- "target" must be a key from the plan: "intent", "dN" (a main decision), "bN" (a branch) or "bN.M" (a decision on a branch).',
+  '- "short" is the line shown on the decision card: max 60 characters, plain words, a sharp question or next check.',
+  '- "text" is the full finding: max 220 characters, one sharp point with its reason.',
+  '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening.',
+  '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3 or b1 inside "text" or "short".',
+  '- If a finding depends on an outside fact (a price, a limit, a rule), phrase it as something to check, not as a fact.',
+  '- Never give generic advice, praise, summaries or questions already answered in the plan.',
+  '- Do not repeat existing open or resolved findings.',
+  '- Use TODAY only when timing matters.',
+  'Reply with JSON only: {"findings":[{"target":"...","short":"...","text":"..."}]}'
+].join('\n');
+
+function planForAI(p){
+  const lines = []; const keyMap = {};
+  lines.push('GOAL: ' + p.intent.need);
+  lines.push('LIMITS: ' + (p.intent.limits.length ? p.intent.limits.map(l => l.text).join(' · ') : 'none written'));
+  const main = mainBranch(p);
+  lines.push('', 'MAIN PATH:');
+  main.decisions.forEach((d, i) => {
+    const key = 'd' + (i + 1); keyMap[key] = { type: 'decision', id: d.id };
+    lines.push('[' + key + '] ' + d.title + ' — Why: ' + (d.why || '-'));
+    if(d.detail) lines.push('    Detail: ' + d.detail);
+    if(d.assumptions.length) lines.push('    Assumes: ' + d.assumptions.map(a => a.text + (a.recheckBy ? ' (check by ' + toDateInput(a.recheckBy) + (a.checkedAt ? ', last checked ' + toDateInput(a.checkedAt) : '') + ')' : '')).join('; '));
+    if(d.notChosen.length) lines.push('    Instead of: ' + d.notChosen.map(n => n.text + (n.why ? ' (' + n.why + ')' : '')).join('; '));
+  });
+  const branches = validBranches(p);
+  branches.forEach((b, bi) => {
+    const bk = 'b' + (bi + 1); keyMap[bk] = { type: 'branch', id: b.id };
+    const fd = findDecision(p, b.forkDecisionId);
+    const fk = fd ? ('d' + (main.decisions.findIndex(x => x.id === fd.dec.id) + 1)) : 'd1';
+    lines.push('', 'BRANCH [' + bk + '] "' + b.name + '" — forks after ' + fk + ', status: ' + b.status + (b.status === 'closed' ? '. Closed because: ' + (b.closedReason || '-') + (b.closedAt ? ' (closed ' + toDateInput(b.closedAt) + ')' : '') : ''));
+    b.decisions.forEach((d, i) => {
+      const k = bk + '.' + (i + 1); keyMap[k] = { type: 'decision', id: d.id };
+      lines.push('  [' + k + '] ' + d.title + ' — Why: ' + (d.why || '-'));
+      if(d.detail) lines.push('      Detail: ' + d.detail);
+      if(d.assumptions.length) lines.push('      Assumes: ' + d.assumptions.map(a => a.text).join('; '));
+      if(d.notChosen.length) lines.push('      Instead of: ' + d.notChosen.map(n => n.text).join('; '));
+    });
+  });
+  const findKey = f => {
+    if(f.targetType === 'intent') return 'intent';
+    const mi = main.decisions.findIndex(x => x.id === f.targetId);
+    if(f.targetType === 'decision' && mi >= 0) return 'd' + (mi + 1);
+    for(let bi = 0; bi < branches.length; bi++){
+      if(f.targetType === 'branch' && branches[bi].id === f.targetId) return 'b' + (bi + 1);
+      if(f.targetType === 'decision'){
+        const di = branches[bi].decisions.findIndex(x => x.id === f.targetId);
+        if(di >= 0) return 'b' + (bi + 1) + '.' + (di + 1);
+      }
+    }
+    return '';
+  };
+  const openF = p.findings.filter(f => f.state === 'open');
+  const resF = p.findings.filter(f => f.state === 'resolved');
+  lines.push('', 'EXISTING OPEN FINDINGS (do not repeat): ' + (openF.length ? openF.map(f => '[' + findKey(f) + '] ' + f.text).join(' | ') : 'none'));
+  lines.push('EXISTING RESOLVED FINDINGS (do not repeat): ' + (resF.length ? resF.map(f => f.text + (f.resolution ? ' (resolved: ' + f.resolution + ')' : '')).join(' | ') : 'none'));
+  lines.push('', 'TODAY: ' + new Date().toISOString().slice(0, 10));
+  return { text: lines.join('\n'), keyMap: keyMap };
+}
+
+function addFinding(p, f, source){
+  const targetId = f.targetType === 'intent' ? p.id : f.targetId;
+  const nf = {
+    id: uid('f'), targetType: f.targetType, targetId: targetId,
+    short: clean(f.short || f.text, 64), text: clean(f.text, 260),
+    raisedAt: nowISO(), state: 'open', by: 'Challenger', source: source || 'rule', ruleKey: f.ruleKey || null
+  };
+  p.findings.push(nf);
+  return nf;
+}
+function localFindings(p){
+  const out = [];
+  const seen = new Set(p.findings.map(f => f.ruleKey).filter(Boolean));
+  const rules = [];
+  p.branches.forEach(b => b.decisions.forEach(d => d.assumptions.forEach(a => {
+    if(a.recheckBy && isOverdue(a.recheckBy) && (!a.checkedAt || new Date(a.checkedAt) < new Date(a.recheckBy))){
+      rules.push({ targetType: 'decision', targetId: d.id, ruleKey: 'assumption:' + a.id, short: 'A check is due.', text: 'The check on “' + a.text + '” is due ' + rel(a.recheckBy) + '. Is it still true?' });
+    }
+  })));
+  if(p.intent.recheckBy && isOverdue(p.intent.recheckBy)){
+    rules.push({ targetType: 'intent', targetId: p.id, ruleKey: 'intent:' + p.id, short: 'Is this still the goal?', text: 'The goal was due for a recheck ' + rel(p.intent.recheckBy) + '. Is it still the goal?' });
+  }
+  p.branches.filter(b => b.forkDecisionId && b.status === 'closed' && b.closedAt && daysSince(b.closedAt) > 60).forEach(b => {
+    rules.push({ targetType: 'branch', targetId: b.id, ruleKey: 'closed:' + b.id, short: 'Is the reason still true?', text: '“' + b.name + '” has been closed for ' + Math.round(daysSince(b.closedAt) / 7) + ' weeks. Conditions may have changed — is the reason still true?' });
+  });
+  rules.forEach(r => { if(!seen.has(r.ruleKey)) out.push(r); });
+  return out;
+}
+function normalizeAiFindings(p, out, keyMap){
+  const arr = Array.isArray(out && out.findings) ? out.findings : [];
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9à-ÿ ]+/gi, '').replace(/\s+/g, ' ').trim();
+  const existing = p.findings.map(f => norm(f.text));
+  const res = [];
+  for(const item of arr.slice(0, 6)){
+    if(res.length >= 2) break;
+    if(!item || typeof item !== 'object') continue;
+    const key = String(item.target || '').trim();
+    const t = keyMap[key]; if(!t) continue;
+    const text = clean(item.text, 240); if(text.length < 15) continue;
+    const short = clean(item.short || text, 64);
+    const n = norm(text);
+    if(existing.some(e => e && (e === n || e.slice(0, 50) === n.slice(0, 50) || e.includes(n) || n.includes(e)))) continue;
+    if(res.some(r => norm(r.text) === n)) continue;
+    res.push({ targetType: t.type, targetId: t.id, short: short, text: text });
+  }
+  return res;
+}
+async function runPass(p, opts){
+  opts = opts || {};
+  const added = [];
+  localFindings(p).forEach(f => added.push(addFinding(p, f, 'rule')));
+  let aiError = null;
+  if(S.settings.apiKey && opts.ai !== false){
+    try{
+      const planText = planForAI(p);
+      const out = await aiChat([
+        { role: 'system', content: CHALLENGER_SYSTEM },
+        { role: 'user', content: 'Here is the plan:\n\n' + planText.text + '\n\nReturn JSON: {"findings":[{"target":"<key from the plan>","short":"...","text":"..."}]}. 0 to 2 findings.' }
+      ], { json: true, temperature: 0.4, max_tokens: 900, timeout: 60000 });
+      normalizeAiFindings(p, out, planText.keyMap).forEach(f => added.push(addFinding(p, f, 'ai')));
+    }catch(err){ aiError = (err && err.message) ? err.message : 'AI check failed'; }
+  }
+  p.lastCheckedAt = nowISO();
+  if(added.length) p.updatedAt = nowISO();
+  return { added: added, aiError: aiError };
+}
+function noResultMessage(aiError){
+  if(aiError) return 'AI check failed: ' + String(aiError).slice(0, 110);
+  if(!S.settings.apiKey) return 'Nothing new from the built-in checks. Add a DeepSeek key in Settings for AI checks.';
+  return 'Nothing new — the Challenger has nothing to add right now.';
+}
+async function recheckCurrent(){
+  if(checking) return;
+  const p = plan(); if(!p) return;
+  const pid = p.id;
+  checking = true; setCheckingVisual(); showThinking('Challenger is reading the plan…');
+  let res;
+  try{ res = await runPass(p); }catch(err){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+  checking = false; hideThinking();
+  save(); renderSidebarList();
+  const stillHere = S.plans.some(x => x.id === pid);
+  if(S.ui.view === 'plan' && S.ui.planId === pid && stillHere){
+    renderTopbar(); renderStagePlan({ animate: false, keepScroll: true }); renderInspector(); syncSelection();
+    if(res.added.length) openResultsSheet(pid, res.added);
+    else toast(noResultMessage(res.aiError));
+  } else {
+    renderTopbar();
+    if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
+    if(res.added.length) toast(res.added.length + ' new thing' + (res.added.length === 1 ? '' : 's') + ' to check.');
+    else toast(noResultMessage(res.aiError));
+  }
+}
+async function runPassInbox(){
+  if(checking) return;
+  checking = true; setCheckingVisual();
+  const jobs = S.plans.map(p => runPass(p).then(r => ({ p: p, r: r })).catch(e => ({ p: p, r: { added: [], aiError: (e && e.message) || 'Check failed' } })));
+  const results = await Promise.all(jobs);
+  checking = false;
+  let total = 0; const errors = [];
+  results.forEach(x => { total += x.r.added.length; if(x.r.aiError) errors.push(x.r.aiError); });
+  save(); renderSidebarList(); renderTopbar(); renderStageInbox({ keep: true });
+  if(total) toast(total + ' new thing' + (total === 1 ? '' : 's') + ' to check.');
+  else if(errors.length) toast('AI check failed: ' + String(errors[0]).slice(0, 110));
+  else if(!S.settings.apiKey) toast('Nothing new from the built-in checks. Add a DeepSeek key in Settings for AI checks.');
+  else toast('Nothing new — every plan is quiet.');
+}
+
+/* ── Challenger sheet ──────────────────── */
+function openResultsSheet(pid, added){
+  const p = S.plans.find(x => x.id === pid); if(!p) return;
+  const n = added.length;
+  const heading = n <= 10 ? numWord(n) + ' thing' + (n === 1 ? '' : 's') + ' worth a look.' : n + ' things worth a look.';
+  $('#sheetBackdrop').innerHTML = '<div class="modal wide" role="dialog" aria-modal="true" aria-label="Challenger results">' +
+    '<button class="icon-btn modal-x" data-act="closeSheet" aria-label="Close">' + ic('x') + '</button>' +
+    '<div class="m-eyebrow">' + ic('sparkle') + '<span>Challenger <span>·</span> ' + esc(p.title) + '</span></div>' +
+    '<h2>' + heading + '</h2>' +
+    '<p class="lead">Only things that could change a choice. Everything else stayed quiet.</p>' +
+    '<div class="sheet-list">' + added.map(f =>
+      '<button class="srow" data-act="openFinding" data-fid="' + f.id + '"><span class="srow-t">' + esc(f.text) + '</span><span class="srow-foot"><span class="srow-m">' + esc(findingTargetLine(p, f)) + '</span><span class="srow-a">' + ic('arrow') + '</span></span></button>'
+    ).join('') + '</div>' +
+    '<div class="m-foot"><button class="btn" data-act="closeSheet">Done</button><button class="btn primary" data-act="sheetOpenInbox">Open Challenger</button></div>' +
+  '</div>';
+  $('#sheetBackdrop').classList.add('open');
+}
+function closeSheet(){ $('#sheetBackdrop').classList.remove('open'); }
+
+/* ── findings actions ──────────────────── */
+function resolveFinding(fid){
+  const loc = locateFinding(fid); if(!loc) return;
+  loc.f.state = 'resolved'; loc.f.resolvedAt = nowISO(); loc.f.resolution = loc.f.resolution || 'Marked resolved.';
+  loc.p.updatedAt = nowISO(); save();
+  renderSidebarList(); renderTopbar();
+  if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
+  else renderStagePlan({ animate: false, keepScroll: true });
+  renderInspector(); syncSelection();
+  toast('Marked resolved.');
+}
+function reopenBranch(pid, bid){
+  const p = S.plans.find(x => x.id === pid); if(!p) return;
+  const b = p.branches.find(x => x.id === bid); if(!b || b.status !== 'closed') return;
+  b.status = 'active'; b.reopenedAt = nowISO();
+  p.findings.forEach(f => {
+    if(f.state === 'open' && f.targetType === 'branch' && f.targetId === bid){
+      f.state = 'resolved'; f.resolvedAt = nowISO(); f.resolution = 'Path reopened.';
+    }
+  });
+  p.updatedAt = nowISO(); save();
+  renderSidebarList();
+  if(S.ui.view === 'inbox'){
+    renderTopbar(); renderStageInbox({ keep: true }); renderInspector();
+  } else if(S.ui.planId === pid){
+    renderTopbar(); renderStagePlan({ animate: false, keepScroll: true }); renderInspector(); syncSelection();
+  } else { renderTopbar(); }
+  toast('“' + b.name + '” reopened — it is an active path again.');
+}
+function openFinding(fid){
+  const loc = locateFinding(fid); if(!loc) return;
+  const p = loc.p, f = loc.f;
+  closeSheet();
+  S.ui.view = 'plan'; S.ui.planId = p.id; save();
+  selection = null; draft = null;
+  renderSidebarList(); renderTopbar();
+  renderStagePlan({ animate: true, scrollTop: 0 });
+  let sel = null;
+  if(f.targetType === 'intent') sel = { type: 'intent' };
+  else if(f.targetType === 'decision' && findDecision(p, f.targetId)) sel = { type: 'decision', id: f.targetId };
+  else if(f.targetType === 'branch' && p.branches.some(b => b.id === f.targetId)) sel = { type: 'branch', id: f.targetId };
+  selection = sel || { type: 'intent' };
+  syncSelection(); renderInspector();
+  const key = targetKeyForFinding(f);
+  setTimeout(() => {
+    const el = key === 'intent' ? document.querySelector('#stage .hero') : document.querySelector('#stage [data-key="' + key + '"]');
+    if(el){
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+      if(el.classList.contains('node')){ el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); }
+    }
+  }, 90);
+}
+
+/* ── navigation / plan management ──────── */
+function closeSidebar(){ sidebarOpen = false; $('#sidebar').classList.remove('open'); $('#sidebarScrim').classList.remove('open'); }
+function closeMenu(){ menuOpen = false; $('#sideMenu').classList.remove('open'); }
+function closePlanMenu(){ planMenuOpen = false; const m = $('#planMenu'); if(m) m.classList.remove('open'); }
+function openPlan(id){
+  if(!S.plans.some(p => p.id === id)) return;
+  S.ui.view = 'plan'; S.ui.planId = id; selection = null; draft = null; save();
+  closeSidebar(); closeMenu(); closePlanMenu(); closeSheet();
+  renderSidebarList(); renderTopbar();
+  renderStagePlan({ animate: true, scrollTop: 0 });
+  syncSelection(); renderInspector();
+}
+function openInbox(){
+  S.ui.view = 'inbox'; selection = null; draft = null; save();
+  closeSidebar(); closeMenu(); closePlanMenu();
+  renderSidebarList(); renderTopbar();
+  renderStageInbox();
+  syncSelection(); renderInspector();
+}
+function askDeletePlan(){
+  closePlanMenu();
+  const p = plan(); if(!p) return;
+  modalState = { kind: 'deletePlan', planId: p.id };
+  renderModal(); $('#modalBackdrop').classList.add('open');
+  setTimeout(() => { const el = $('#modalBackdrop [data-act="confirmDeletePlan"]'); if(el) el.focus(); }, 90);
+}
+function confirmDeletePlan(){
+  if(!modalState || modalState.kind !== 'deletePlan') return;
+  const id = modalState.planId; const p = S.plans.find(x => x.id === id);
+  S.plans = S.plans.filter(x => x.id !== id);
+  if(S.ui.planId === id) S.ui.planId = S.plans[0] ? S.plans[0].id : null;
+  selection = null; draft = null;
+  closeModalHard();
+  save();
+  renderSidebarList(); renderTopbar();
+  if(S.ui.view === 'plan') renderStagePlan({ animate: true, scrollTop: 0 });
+  else renderStageInbox({ keep: true });
+  syncSelection(); renderInspector();
+  toast(p ? ('“' + p.title + '” deleted.') : 'Plan deleted.');
+}
+
+/* ── modals ────────────────────────────── */
+function openModal(kind){
+  if(kind === 'newPlan') modalState = { kind: 'newPlan', title: '', need: '', limits: '' };
+  else if(kind === 'settings') modalState = { kind: 'settings', key: '', model: S.settings.model || DEFAULT_MODEL, keep: !!S.settings.apiKey, cleared: false, status: null, testBusy: false };
+  else if(kind === 'session') modalState = { kind: 'session', text: '', lang: 'English', length: 'short', files: [], busy: false, error: '' };
+  else if(kind === 'reset') modalState = { kind: 'reset' };
+  else if(kind === 'about') modalState = { kind: 'about' };
+  else return;
+  renderModal();
+  $('#modalBackdrop').classList.add('open');
+  setTimeout(() => { const el = $('#modalBackdrop [data-mf], #modalBackdrop [data-act="createPlan"]'); if(el) el.focus(); }, 90);
+}
+function closeModalHard(){
+  modalState = null; pendingSession = null;
+  $('#modalBackdrop').classList.remove('open');
+}
+function closeModal(){
+  if(modalState && modalState.kind === 'settings' && pendingSession){
+    modalState = pendingSession; pendingSession = null; renderModal(); return;
+  }
+  closeModalHard();
+}
+function selectOptions(list, current){
+  return list.map(o => '<option value="' + esc(o.value) + '"' + (o.value === current ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
+}
+function renderModal(){
+  if(!modalState) return;
+  const k = modalState.kind; let html = '';
+  if(k === 'newPlan'){
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="New plan">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>New plan</span></div>' +
+      '<h2>Start a living plan.</h2>' +
+      '<p class="lead">The goal, and the limits you will not cross. Choices come after.</p>' +
+      '<div class="field"><label>Plan name</label><input class="input" data-mf="title" value="' + esc(modalState.title) + '" placeholder="e.g. AI bots for small businesses" autocomplete="off"></div>' +
+      '<div class="field"><label>The goal, in plain words</label><textarea class="input" data-mf="need" rows="3" placeholder="e.g. Sell digital products for passive income — starting with simple AI bots.">' + esc(modalState.need) + '</textarea></div>' +
+      '<div class="field"><label>Limits <span class="opt">one per line · optional</span></label><textarea class="input" data-mf="limits" rows="3" placeholder="e.g. €300 to start&#10;About 1 hour a day&#10;No custom client work">' + esc(modalState.limits) + '</textarea></div>' +
+      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="createPlan">Create plan</button></div>' +
+    '</div>';
+  } else if(k === 'settings'){
+    const st = modalState;
+    const placeholder = st.keep ? '•••••••• saved — paste a new key to replace' : 'sk-...';
+    const status = st.status ? ('<span id="settingsStatus" class="' + (st.status.ok ? 'ok' : '') + '">' + esc(st.status.msg) + '</span>') : '<span id="settingsStatus"></span>';
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Settings">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>Settings</span></div>' +
+      '<h2>AI settings</h2>' +
+      '<p class="lead">The Challenger and “Draft from a session” use DeepSeek. Your key stays in this browser and is sent only to api.deepseek.com.</p>' +
+      '<div class="field"><label>DeepSeek API key</label>' +
+        '<div class="formrow"><input class="input" type="password" data-mf="key" value="' + esc(st.key) + '" placeholder="' + esc(placeholder) + '" autocomplete="off" spellcheck="false">' +
+        (st.keep ? '<button class="btn sm" data-act="clearKey">Remove</button>' : '') + '</div>' +
+        '<div class="hintline">' + (st.keep ? 'A key is saved in this browser.' : (st.cleared ? 'The saved key will be removed when you save.' : 'No key saved yet.')) + '</div>' +
+      '</div>' +
+      '<div class="field"><label>Model</label><select class="input" data-mf="model">' + selectOptions(MODELS.map(m => ({ value: m.id, label: m.label })), st.model) + '</select></div>' +
+      '<div class="seterr" id="settingsStatusWrap">' + status + '</div>' +
+      '<div class="m-foot"><div class="foot-left"><button class="btn" data-act="testKey" id="testKeyBtn"' + (st.testBusy ? ' disabled' : '') + '>' + (st.testBusy ? 'Testing…' : 'Test key') + '</button></div><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="saveSettings">Save</button></div>' +
+    '</div>';
+  } else if(k === 'session'){
+    const st = modalState;
+    const noKey = !S.settings.apiKey;
+    const filesLabel = st.files.length ? (st.files.length + ' file' + (st.files.length === 1 ? '' : 's') + ' added') : 'or add .txt, .md, .json or .jsonl files';
+    html = '<div class="modal wide" role="dialog" aria-modal="true" aria-label="Draft from a session">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>From a session</span></div>' +
+      '<h2>Turn a session into a plan.</h2>' +
+      '<p class="lead">Paste one or more Hermes sessions. The Challenger finds the goal, the choices, what you ignored, and the paths you closed.</p>' +
+      (noKey ? '<div class="notice"><span>Add a DeepSeek key first — it takes a few seconds.</span><button class="linkbtn" data-act="openSettingsFromSession">Open settings</button></div>' : '') +
+      '<div class="field"><label>Session text</label><textarea class="input mono" id="sessionText" data-mf="text" rows="9" placeholder="Paste a session here — or add a file below.">' + esc(st.text) + '</textarea>' +
+        '<div class="file-row"><button class="btn sm" data-act="pickSessionFiles">Add files…</button><span class="hintline" id="sessionFilesLabel">' + esc(filesLabel) + '</span></div>' +
+      '</div>' +
+      '<div class="two-col">' +
+        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
+        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
+      '</div>' +
+      '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>' +
+      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" id="draftBtn" data-act="draftFromSession"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Reading the session…' : 'Draft the plan') + '</button></div>' +
+    '</div>';
+  } else if(k === 'reset'){
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Restore example plans">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>Example plans</span></div>' +
+      '<h2>Restore the example plans?</h2>' +
+      '<p class="lead">This replaces the plans saved in this browser with the three example plans. Your AI settings stay as they are.</p>' +
+      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="confirmReset">Restore examples</button></div>' +
+    '</div>';
+  } else if(k === 'about'){
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="About">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>Living Plans</span></div>' +
+      '<h2>One goal. Every choice. Nothing lost.</h2>' +
+      '<div class="about">' +
+        '<p><b>What this is.</b> A goal at the top, the choices you made down the middle, the options you ignored on each card, and every closed path with its reason. The Challenger flags only what could change a choice.</p>' +
+        '<p><b>What runs where.</b> Everything is saved in this browser. With your DeepSeek key in Settings, the Challenger and “Draft from a session” call api.deepseek.com directly from this page. Without a key, the built-in checks still run.</p>' +
+        '<p><b>Demo data.</b> The three example plans are samples. Restore them any time from the menu.</p>' +
+      '</div>' +
+      '<div class="m-foot"><button class="btn" data-act="exportPlans">Export JSON</button><button class="btn primary" data-act="closeModal">Close</button></div>' +
+    '</div>';
+  } else if(k === 'deletePlan'){
+    const p = S.plans.find(x => x.id === modalState.planId);
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Delete plan">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('sparkle') + '<span>Delete plan</span></div>' +
+      '<h2>Delete “' + esc(p ? p.title : 'this plan') + '”?</h2>' +
+      '<p class="lead">This removes the plan and its whole tree from this browser. Export first if you want a copy.</p>' +
+      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn danger" data-act="confirmDeletePlan">Delete plan</button></div>' +
+    '</div>';
+  }
+  $('#modalBackdrop').innerHTML = html;
+}
+function createPlan(){
+  if(!modalState || modalState.kind !== 'newPlan') return;
+  const title = clean(modalState.title, 90), need = clean(modalState.need, 320);
+  if(!title){ toast('Give the plan a name.'); const el = $('#modalBackdrop [data-mf="title"]'); if(el) el.focus(); return; }
+  if(!need){ toast('Write the goal in one sentence.'); const el = $('#modalBackdrop [data-mf="need"]'); if(el) el.focus(); return; }
+  const limits = modalState.limits.split('\n').map(s => clean(s, 70)).filter(Boolean).map(t => ({ id: uid('l'), text: t }));
+  const p = {
+    id: uid('p'), title: title,
+    intent: { need: need, limits: limits, createdAt: nowISO(), updatedAt: nowISO(), recheckBy: null },
+    createdAt: nowISO(), updatedAt: nowISO(), lastCheckedAt: null,
+    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: [] }],
+    findings: []
+  };
+  S.plans.unshift(p);
+  S.ui.view = 'plan'; S.ui.planId = p.id; selection = null; draft = null;
+  save(); closeModalHard();
+  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
+  toast('Plan created — add its first decision.');
+  startAddDecision('main');
+}
+function confirmReset(){
+  const st = S.settings;
+  S = seed(); normalize(S); S.settings = st; save();
+  selection = null; draft = null; checking = false;
+  closeModalHard(); closeSheet(); closeMenu(); closePlanMenu(); closeSidebar();
+  const s = $('#search'); if(s) s.value = '';
+  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
+  toast('Example plans restored.');
+}
+function exportPlans(){
+  closeMenu(); closePlanMenu();
+  const data = { app: 'living-plans', version: 2, exportedAt: nowISO(), plans: S.plans };
+  try{
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url; a.download = 'living-plans.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+    toast('Exported living-plans.json');
+  }catch(e){ toast('Export is blocked here — open the page in a browser.'); }
+}
+
+/* ── settings actions ──────────────────── */
+function setSettingsStatus(msg, ok, busy){
+  if(modalState && modalState.kind === 'settings'){
+    modalState.status = msg ? { msg: msg, ok: !!ok } : null;
+    modalState.testBusy = !!busy;
+  }
+  const w = $('#settingsStatusWrap');
+  if(w) w.innerHTML = msg ? '<span id="settingsStatus" class="' + (ok ? 'ok' : '') + '">' + esc(msg) + '</span>' : '<span id="settingsStatus"></span>';
+  const b = $('#testKeyBtn');
+  if(b){ b.disabled = !!busy; b.textContent = busy ? 'Testing…' : 'Test key'; }
+}
+function clearKey(){
+  if(!modalState || modalState.kind !== 'settings') return;
+  modalState.cleared = true; modalState.keep = false; modalState.key = '';
+  modalState.status = null; modalState.testBusy = false;
+  renderModal();
+}
+async function testKey(){
+  if(!modalState || modalState.kind !== 'settings' || modalState.testBusy) return;
+  const candidate = modalState.key.trim() || (modalState.cleared ? '' : (S.settings.apiKey || ''));
+  if(!candidate){ setSettingsStatus('Enter a key first, or save one.', false, false); return; }
+  setSettingsStatus('Testing…', false, true);
+  try{
+    await aiChat([{ role: 'user', content: 'Reply with the single word: ok' }], { key: candidate, model: modalState.model, json: false, temperature: 0, max_tokens: 5, timeout: 25000 });
+    setSettingsStatus('Key works — DeepSeek answered.', true, false);
+  }catch(err){
+    setSettingsStatus('Key test failed: ' + String((err && err.message) || 'unknown error').slice(0, 120), false, false);
+  }
+}
+function saveSettings(){
+  if(!modalState || modalState.kind !== 'settings') return;
+  const model = MODELS.some(m => m.id === modalState.model) ? modalState.model : DEFAULT_MODEL;
+  let key = S.settings.apiKey || '';
+  if(modalState.cleared) key = '';
+  else if(modalState.key.trim()) key = modalState.key.trim();
+  S.settings = { apiKey: key, model: model };
+  save();
+  if(pendingSession){ modalState = pendingSession; pendingSession = null; renderModal(); toast('Settings saved.'); return; }
+  closeModalHard();
+  toast(key ? 'Settings saved.' : 'Settings saved — no AI key.');
+}
+
+/* ── session → plan ────────────────────── */
+function openSessionModal(){
+  closeSidebar(); closeMenu();
+  pendingSession = null;
+  openModal('session');
+}
+function setSessionBusy(b){
+  if(modalState && modalState.kind === 'session') modalState.busy = !!b;
+  const btn = $('#draftBtn');
+  if(btn){ btn.disabled = !!b; btn.textContent = b ? 'Reading the session…' : 'Draft the plan'; }
+}
+function setSessionError(msg){
+  if(modalState && modalState.kind === 'session') modalState.error = msg || '';
+  const el = $('#sessionError'); if(el) el.textContent = msg || '';
+}
+function updateSessionFilesLabel(){
+  const lbl = $('#sessionFilesLabel'); if(!lbl || !modalState) return;
+  const files = modalState.files || [];
+  lbl.textContent = files.length ? (files.length + ' file' + (files.length === 1 ? '' : 's') + ' added') : 'or add .txt, .md, .json or .jsonl files';
+}
+async function draftFromSession(){
+  if(!modalState || modalState.kind !== 'session' || modalState.busy) return;
+  const st = modalState;
+  if(!S.settings.apiKey){ setSessionError('Add your DeepSeek key in Settings first.'); return; }
+  const raw = (st.text || '').trim();
+  if(raw.length < 40){ setSessionError('Paste a session or add a file first.'); return; }
+  setSessionError(''); setSessionBusy(true);
+  try{
+    const compact = compactSessionText(raw);
+    const trimmed = trimSession(compact, SESSION_MAX);
+    const sys = [
+      'You turn raw session transcripts into a "Living Plan": one goal plus a tree of choices.',
+      'Write in plain, everyday ' + (st.lang || 'English') + '. No jargon, no filler, no hype.',
+      'Extract only choices that are really in the transcript; never invent facts. Leave out anything unclear.',
+      'Shape of the JSON:',
+      '- "title": plan name, max 6 words. Example: "AI bots for small businesses".',
+      '- "goal": one sentence, the outcome the person wants. Max 160 characters.',
+      '- "limits": 0 to 4 hard limits only (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
+      '- "decisions": the main path, in time order. ' + (st.length === 'detailed' ? 'Target 6 to 9 decisions.' : 'Keep it short: 3 to 5 decisions.') + ' Each decision is an object:',
+      '    "title": 2 to 6 words starting with a verb, max 60 characters. Example: "Use WhatsApp, not Telegram".',
+      '    "why": ONE plain sentence, max 90 characters, ideally a short single line. The real reason.',
+      '    "detail": optional 1 or 2 sentences, max 320 characters, extra context for the inspector.',
+      '    "assumptions": 0 to 3 short strings, max 90 characters each.',
+      '    "notChosen": 0 to 3 one-off options rejected at this step: {"text": max 50 chars, "why": max 80 chars}.',
+      '- "branches": 0 to 3 alternative paths. If the transcript describes a route that was tried and stopped, or a parallel route they considered, put it here: status "closed" with the reason, or "open". Each is an object:',
+      '    "name": max 40 characters. "forkAfter": the 1-based number of the main decision it forks from.',
+      '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters.',
+      '    "decisions": 1 to 3 decisions, same shape as above.',
+      'If the transcript has no clear choice, still return the best goal and at least one decision.',
+      'Reply with JSON only.'
+    ].join('\n');
+    const usr = 'Length: ' + (st.length || 'short') + '. Language: ' + (st.lang || 'English') + '.\nExtract the Living Plan from these session(s):\n<<<SESSION\n' + trimmed + '\nSESSION>>>';
+    const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], { json: true, temperature: 0.4, max_tokens: 3200, timeout: 150000 });
+    const np = buildPlanFromAI(out);
+    S.plans.unshift(np);
+    S.ui.view = 'plan'; S.ui.planId = np.id; S.ui.query = ''; selection = null; draft = null;
+    save(); closeModalHard();
+    const s = $('#search'); if(s) s.value = '';
+    renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
+    toast('Plan drafted — click any choice to fix it. Recheck lets the Challenger review it.');
+  }catch(err){
+    setSessionBusy(false);
+    setSessionError(String((err && err.message) || 'Could not draft the plan.').slice(0, 180));
+  }
+}
+function buildPlanFromAI(o){
+  o = (o && typeof o === 'object') ? o : {};
+  const mk = (raw) => {
+    raw = (raw && typeof raw === 'object') ? raw : {};
+    const title = clean(raw.title, 70);
+    if(!title) return null;
+    const ass = (Array.isArray(raw.assumptions) ? raw.assumptions : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 3).map(t => ({ id: uid('a'), text: t, checkedAt: null, recheckBy: null }));
+    const nc = (Array.isArray(raw.notChosen) ? raw.notChosen : []).map(x => {
+      if(typeof x === 'string') return { text: clean(x, 60), why: '' };
+      return { text: clean(x && x.text, 60), why: clean(x && x.why, 90) };
+    }).filter(n => n.text).slice(0, 3);
+    return { id: uid('d'), title: title, date: nowISO(), why: clean(raw.why, 160), detail: clean(raw.detail, 400), assumptions: ass, notChosen: nc };
+  };
+  const mainDecs = (Array.isArray(o.decisions) ? o.decisions : []).map(mk).filter(Boolean).slice(0, 9);
+  if(!mainDecs.length) throw new Error('The session did not contain a clear plan. Try a longer session.');
+  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 3).map(raw => {
+    raw = (raw && typeof raw === 'object') ? raw : {};
+    const name = clean(raw.name, 48) || 'Another path';
+    const forkAfter = Math.min(Math.max(parseInt(raw.forkAfter, 10) || 1, 1), mainDecs.length);
+    const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 3);
+    if(!decs.length) return null;
+    const closed = raw.status === 'closed';
+    return {
+      id: uid('b'), name: name, forkDecisionId: mainDecs[forkAfter - 1].id, status: closed ? 'closed' : 'active',
+      closedReason: closed ? (clean(raw.closedReason, 160) || 'Closed.') : null,
+      closedAt: closed ? nowISO() : null, reopenedAt: null, decisions: decs
+    };
+  }).filter(Boolean);
+  const limits = (Array.isArray(o.limits) ? o.limits : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 70)).filter(Boolean).slice(0, 4).map(t => ({ id: uid('l'), text: t }));
+  return {
+    id: uid('p'), title: clean(o.title, 70) || 'Plan from a session',
+    intent: { need: clean(o.goal, 320) || 'Not written yet — edit the goal.', limits: limits, createdAt: nowISO(), updatedAt: nowISO(), recheckBy: null },
+    createdAt: nowISO(), updatedAt: nowISO(), lastCheckedAt: null,
+    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: mainDecs }].concat(branchList),
+    findings: []
+  };
+}
+
+/* ── toast ─────────────────────────────── */
+let toastTimer = null;
+function toast(msg){
+  const el = $('#toast'); if(!el) return;
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
+}
+
+/* ── events ────────────────────────────── */
+function onField(el){
+  if(el.id === 'search'){ S.ui.query = el.value; renderSidebarList(); return; }
+  if(el.dataset && el.dataset.mf && modalState){
+    const f = el.dataset.mf;
+    modalState[f] = el.value;
+    if(modalState.kind === 'settings' && f === 'key' && el.value) modalState.cleared = false;
+    return;
+  }
+  if(!draft) return;
+  if(el.dataset.arr){
+    const i = +el.dataset.ix;
+    const arr = draft[el.dataset.arr];
+    if(arr && arr[i]) arr[i][el.dataset.sub] = el.value;
+    return;
+  }
+  if(el.dataset.df){
+    const f = el.dataset.df;
+    if(f === 'limit'){ const i = +el.dataset.ix; if(draft.limits && draft.limits[i]) draft.limits[i].text = el.value; }
+    else draft[f] = el.value;
+  }
+}
+document.addEventListener('click', function(e){
+  if(menuOpen && !e.target.closest('.side-foot')) closeMenu();
+  if(planMenuOpen && !e.target.closest('.planmenu-wrap')) closePlanMenu();
+  const t = e.target.closest('[data-act]');
+  if(!t){
+    if(e.target.id === 'stage' || e.target.classList.contains('tree-outer') || e.target.id === 'treeBox'){
+      if(selection || draft){ selection = null; draft = null; syncSelection(); renderInspector(); }
+    }
+    return;
+  }
+  const act = t.dataset.act;
+  switch(act){
+    case 'openPlan': openPlan(t.dataset.id); break;
+    case 'openNewPlan': closeSidebar(); closeMenu(); openModal('newPlan'); break;
+    case 'openSession': openSessionModal(); break;
+    case 'toggleSidebar': sidebarOpen = !sidebarOpen; $('#sidebar').classList.toggle('open', sidebarOpen); $('#sidebarScrim').classList.toggle('open', sidebarOpen); break;
+    case 'closeSidebar': closeSidebar(); break;
+    case 'toggleMenu': menuOpen = !menuOpen; $('#sideMenu').classList.toggle('open', menuOpen); break;
+    case 'openSettings': closeMenu(); pendingSession = null; openModal('settings'); break;
+    case 'openSettingsFromSession': if(modalState && modalState.kind === 'session'){ pendingSession = modalState; openModal('settings'); } break;
+    case 'exportPlans': exportPlans(); break;
+    case 'importPlans': closeMenu(); $('#importFile').click(); break;
+    case 'openAbout': closeMenu(); openModal('about'); break;
+    case 'askReset': closeMenu(); openModal('reset'); break;
+    case 'closeModal': closeModal(); break;
+    case 'closeModalBackdrop': if(e.target === t) closeModal(); break;
+    case 'confirmReset': confirmReset(); break;
+    case 'createPlan': createPlan(); break;
+    case 'clearKey': clearKey(); break;
+    case 'testKey': testKey(); break;
+    case 'saveSettings': saveSettings(); break;
+    case 'pickSessionFiles': $('#sessionFiles').click(); break;
+    case 'draftFromSession': draftFromSession(); break;
+    case 'togglePlanMenu': planMenuOpen = !planMenuOpen; closeMenu(); { const m = $('#planMenu'); if(m) m.classList.toggle('open', planMenuOpen); } break;
+    case 'askDeletePlan': askDeletePlan(); break;
+    case 'confirmDeletePlan': confirmDeletePlan(); break;
+    case 'openInbox': closeMenu(); openInbox(); break;
+    case 'recheck': recheckCurrent(); break;
+    case 'runPass': runPassInbox(); break;
+    case 'selectIntent': selectIntent(); break;
+    case 'selectNode': selectBy('decision', t.dataset.id); break;
+    case 'selectBranch': selectBy('branch', t.dataset.id); break;
+    case 'closeInspector': closeInspector(); break;
+    case 'editDecision': startEditDecision(); break;
+    case 'editIntent': startEditIntent(); break;
+    case 'branchFrom': startNewBranch(); break;
+    case 'addDecision': startAddDecision(t.dataset.branch || mainBranch(plan()).id); break;
+    case 'startCloseBranch': startCloseBranch(); break;
+    case 'saveDraft': saveDraft(); break;
+    case 'cancelDraft': cancelDraft(); break;
+    case 'draftAddAss': draftAddAss(); break;
+    case 'draftDelAss': draftDelAss(+t.dataset.ix); break;
+    case 'draftAddNc': draftAddNc(); break;
+    case 'draftDelNc': draftDelNc(+t.dataset.ix); break;
+    case 'draftAddLimit': draftAddLimit(); break;
+    case 'draftDelLimit': draftDelLimit(+t.dataset.ix); break;
+    case 'selectDecisionJump': selection = { type: 'decision', id: t.dataset.id }; draft = null; syncSelection(); renderInspector(); scrollToEl('.node[data-id="' + t.dataset.id + '"]'); break;
+    case 'resolveFinding': resolveFinding(t.dataset.fid); break;
+    case 'reopenBranch': { const b = selection && plan() && plan().branches.find(x => x.id === selection.id); if(b) reopenBranch(plan().id, b.id); break; }
+    case 'reopenFromFinding': { const loc = locateFinding(t.dataset.fid); if(loc) reopenBranch(loc.p.id, loc.f.targetId); break; }
+    case 'openFinding': openFinding(t.dataset.fid); break;
+    case 'closeSheet': closeSheet(); break;
+    case 'closeSheetBackdrop': if(e.target === t) closeSheet(); break;
+    case 'sheetOpenInbox': closeSheet(); openInbox(); break;
+  }
+});
+document.addEventListener('input', function(e){ onField(e.target); });
+document.addEventListener('change', function(e){ if(e.target && e.target.dataset && (e.target.dataset.mf || e.target.dataset.arr || e.target.dataset.df)) onField(e.target); });
+document.addEventListener('keydown', function(e){
+  if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){
+    e.preventDefault();
+    if(window.innerWidth <= 1040){ sidebarOpen = true; $('#sidebar').classList.add('open'); $('#sidebarScrim').classList.add('open'); }
+    const s = $('#search'); if(s){ s.focus(); s.select(); }
+    return;
+  }
+  if(e.key === 'Escape'){
+    if(modalState){ closeModal(); return; }
+    if($('#sheetBackdrop').classList.contains('open')){ closeSheet(); return; }
+    if(planMenuOpen){ closePlanMenu(); return; }
+    if(menuOpen){ closeMenu(); return; }
+    if(sidebarOpen){ closeSidebar(); return; }
+    if(draft){ cancelDraft(); return; }
+    if(selection){ closeInspector(); return; }
+    return;
+  }
+  if(e.key === 'Enter' || e.key === ' '){
+    const tag = (e.target.tagName || '').toUpperCase();
+    if(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag)) return;
+    const t = e.target.closest && e.target.closest('[data-act]');
+    if(t && t.getAttribute('role') === 'button'){ e.preventDefault(); t.click(); }
+  }
+});
+$('#importFile').addEventListener('change', async function(e){
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if(!file) return;
+  try{
+    const txt = await file.text();
+    const data = JSON.parse(txt);
+    const plans = Array.isArray(data) ? data : data.plans;
+    if(!Array.isArray(plans) || !plans.length) throw new Error('no plans');
+    plans.forEach(p => { if(!p || typeof p.title !== 'string' || !p.intent || !Array.isArray(p.branches)) throw new Error('bad plan'); });
+    S.plans = plans; S.ui.planId = plans[0].id; S.ui.view = 'plan'; S.ui.query = '';
+    selection = null; draft = null; normalize(S); save(); closeMenu();
+    const s = $('#search'); if(s) s.value = '';
+    renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
+    toast('Imported ' + plans.length + ' plan' + (plans.length === 1 ? '' : 's') + '.');
+  }catch(err){
+    toast('That file is not a Living Plans export.');
+  }
+});
+$('#sessionFiles').addEventListener('change', async function(e){
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if(!files.length || !modalState || modalState.kind !== 'session') return;
+  let added = 0; const errors = [];
+  for(const f of files){
+    try{
+      let text = await f.text();
+      text = compactSessionText(text);
+      const block = '\n\n--- ' + f.name + ' ---\n' + text;
+      modalState.text = (modalState.text || '') + block;
+      if(!modalState.files.includes(f.name)) modalState.files.push(f.name);
+      added++;
+    }catch(err){ errors.push(f.name); }
+  }
+  const ta = $('#sessionText'); if(ta) ta.value = modalState.text || '';
+  updateSessionFilesLabel();
+  setSessionError(errors.length ? ('Could not read: ' + errors.join(', ')) : '');
+  if(added) toast(added + ' file' + (added === 1 ? '' : 's') + ' added to the session text.');
+});
+window.addEventListener('resize', function(){
+  updateInspectorShift(!!(draft || selection));
+  if(S.ui.view === 'plan' && $('#tree')) requestAnimationFrame(applyScale);
+});
+if(window.ResizeObserver){
+  try{
+    new ResizeObserver(function(){ if(S.ui.view === 'plan' && $('#tree')) requestAnimationFrame(applyScale); }).observe($('#stage'));
+  }catch(e){}
+}
+
+/* ── boot ──────────────────────────────── */
+function boot(){
+  const s = $('#search'); if(s) s.value = S.ui.query || '';
+  if(!['plan', 'inbox'].includes(S.ui.view)) S.ui.view = 'plan';
+  if(S.ui.view === 'plan' && !plan()) S.ui.view = 'plan';
+  renderSidebarList(); renderTopbar();
+  if(S.ui.view === 'inbox') renderStageInbox();
+  else renderStagePlan({ animate: true, scrollTop: 0 });
+  syncSelection(); renderInspector();
+  window.__booted = true;
+}
+if(document.fonts && document.fonts.ready){
+  Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 700))]).then(boot).catch(boot);
+} else {
+  boot();
+}
+})();
