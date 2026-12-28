@@ -640,3 +640,11 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .node-add{right:22px}
 .shelf-cap{font:600 9px var(--mono);letter-spacing:.13em;text-transform:uppercase;fill:var(--faint)}
 .topics{max-height:min(50vh,470px)}
+
+/* ── v4.2: inline scoped-recheck note ── */
+.rnote{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(250,244,230,.85);border:1px solid var(--amber-line);font:500 12.5px/1.5 var(--sans);color:var(--ink-2)}
+.rnote svg{width:12px;height:12px;flex:0 0 12px;margin-top:2px;color:var(--amber)}
+.rnote.quiet{background:var(--card-2);border-color:var(--line);color:var(--muted)}
+.rnote.quiet svg{color:var(--faint)}
+.rnote.err{border-color:#E3C2B4;background:#FBF0EA;color:#8A3A1C}
+.rnote.err svg{color:#B0552E}

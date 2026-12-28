@@ -134,7 +134,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/plans/recheck":
                 pid = body.get("id")
-                plan, added, ai_error = core.recheck_plan(pid, model=body.get("model"))
+                focus = body.get("focus") if isinstance(body.get("focus"), dict) else None
+                plan, added, ai_error = core.recheck_plan(pid, model=body.get("model"), focus=focus)
                 self._json(200, {"ok": True, "plan": plan, "added": added, "aiError": ai_error})
                 return
             if path == "/api/sessions/list":

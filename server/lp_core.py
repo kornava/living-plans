@@ -468,21 +468,24 @@ def _draft_system():
         'Put yourself in the owner\'s place: opening this plan later, they should nod at every line — nothing in it should be something they do not understand or never said. Deduce the direction they are heading: where they lean, what they quietly ruled out, what they keep coming back to.',
         'A decision is a choice the owner made or a position they clearly took. Title it 2 to 7 words, concrete, starting with a verb when it is an action — e.g. "Use WhatsApp, not Telegram".',
         'Context that is not a decision (facts learned, prices, steps the assistant did alone, tool tips) belongs in the "detail" of the decision it informed — or is left out.',
-        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a path. Cover every real choice the owner made, in time order; there is NO cap on the count — 3, 12 or 20 are all fine, as many as the sessions truly hold. Do not pad with trivia and do not merge two distinct choices.',
+        'DEPENDENCIES FIRST — most choices are PARALLEL, not serial. Put a decision on the main path ONLY when it truly depends on the decision just before it — it could not have been made, or makes no sense, without that earlier choice (e.g. choosing a hosting plan after choosing the platform). Choices that are merely in time order, on the same topic, or part of the same project are INDEPENDENT and do NOT chain. A goal with 8 independent choices has a 1-decision main path and 8 parallel paths forked at 0 — that is the normal, expected shape.',
+        'Before you answer, test every main-path decision: could it have been made without the one above it? If yes, it is NOT a main step — move it to "branches" (forkAfter 0, or the step it truly depends on). A main path of 4 or more steps almost always means independent choices were chained: keep the main path to roughly 1 to 3 steps unless the dependency is real and obvious.',
+        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a path. Cover every real choice the owner made; there is NO cap on the count — 3, 12 or 20 are all fine, as many as the sessions truly hold. Do not pad with trivia and do not merge two distinct choices.',
         'Shape of the JSON:',
         '- "title": plan name, max 6 words, as the owner would say it. Example: "Build the Living Plans app".',
         '- "goal": one sentence from the owner\'s point of view — the outcome they want. Max 160 characters.',
         '- "limits": 0 to 5 hard limits the owner stated or clearly showed (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
-        '- "decisions": the main path, in time order. Each:',
+        '- "decisions": the MAIN PATH — the dependent chain only (1 to 20; often just the first step or two). Each:',
         '    "title": 2 to 7 words, max 60 characters.',
         '    "why": ONE plain sentence in the owner\'s terms, max 90 characters, ideally a single line. The real reason they chose it.',
         '    "detail": optional 1 or 2 sentences, max 320 characters — only what helps the owner remember why.',
         '    "assumptions": 0 to 4 short things the choice rests on, max 90 characters each.',
         '    "notChosen": 0 to 4 options that were on the table and rejected, especially good ones the owner seriously weighed: {"text": max 50 chars, "why": max 80 chars, in the owner\'s terms}.',
-        '- "branches": 0 to 4 alternative paths. A route the owner tried and dropped goes here as closed with their reason; a route they are exploring beside the main one is open. Each:',
-        '    "name": max 40 characters (the owner\'s words). "forkAfter": the 1-based number of the main decision it forks from.',
-        '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters, the owner\'s reason.',
-        '    "decisions": 1 to 3 decisions, same shape as above.',
+        '- "branches": the PARALLEL paths — every independent decision, and every alternative route the owner tried or weighed. Up to 10 branches; a wide fan is normal. Each:',
+        '    "name": max 40 characters, the owner\'s words for what the path is about (e.g. "Pricing", "Where to host it").',
+        '    "forkAfter": 0 when the path depends on NO main decision (forked from the goal — the usual case), or the 1-based number of the main decision it genuinely depends on.',
+        '    "status": "open" when the owner still holds that choice, "closed" when they tried or considered it and dropped it — then "closedReason" is required: max 140 characters, the owner\'s reason.',
+        '    "decisions": 1 to 3 decisions, same shape as above; chain them inside the path only when one truly depends on the previous.',
         'If the sessions hold no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.',
     ])
@@ -500,8 +503,10 @@ CANDIDATES_SYSTEM = "\n".join([
 ])
 
 
-def plan_for_ai(p):
+def plan_for_ai(p, focus=None):
     """Compact plan text + key map (decisions dN, options dN.oM, branches bN, branch decisions bN.M)."""
+    if focus:
+        return _focused_plan_text(p, focus)
     lines = []
     keymap = {}
     lines.append("GOAL: " + (p.get("intent", {}).get("need") or ""))
@@ -598,9 +603,114 @@ def plan_for_ai(p):
     lines.append("")
     lines.append("EXISTING OPEN FINDINGS (do not repeat): " + (" | ".join(f"[{fkey(f)}] {f.get('text', '')}" for f in open_f) if open_f else "none"))
     lines.append("EXISTING RESOLVED FINDINGS (do not repeat): " + (" | ".join(f.get("text", "") + (" (resolved: " + f["resolution"] + ")" if f.get("resolution") else "") for f in res_f) if res_f else "none"))
+    keymap["intent"] = {"type": "intent", "id": p["id"]}
     lines.append("")
     lines.append("TODAY: " + today_iso())
     return {"text": "\n".join(lines), "keymap": keymap}
+
+
+def _focused_plan_text(p, focus):
+    """Plan text restricted to one focus (intent | decision | branch) for a scoped Challenger check."""
+    intent = p.get("intent", {})
+    lines = ["GOAL: " + (intent.get("need") or ""),
+             "LIMITS: " + (" · ".join(l.get("text", "") for l in (intent.get("limits") or [])) or "none written")]
+    branches = p.get("branches") or []
+    main = next((b for b in branches if not b.get("forkDecisionId")), None)
+    vbranches = [b for b in branches if b.get("forkDecisionId")]
+    km = {}
+
+    def dec_lines(prefix, d, indent):
+        km[prefix] = {"type": "decision", "id": d["id"]}
+        out = [f"{indent}[{prefix}] {d.get('title', '')} — Why: {d.get('why') or '-'}"]
+        if d.get("detail"):
+            out.append(indent + "    Detail: " + d["detail"])
+        if d.get("assumptions"):
+            out.append(indent + "    Assumes: " + "; ".join(a.get("text", "") for a in d["assumptions"]))
+        ncs = d.get("notChosen") or []
+        if ncs:
+            bits = []
+            for oi, n in enumerate(ncs):
+                k = f"{prefix}.o{oi + 1}"
+                km[k] = {"type": "option", "id": d["id"], "optionIndex": oi}
+                bits.append(f"[{k}] {n.get('text', '')}" + (f" ({n.get('why')})" if n.get("why") else ""))
+            out.append(indent + "    Instead of: " + "; ".join(bits))
+        return out
+
+    ft = (focus or {}).get("type")
+    body = []
+    if ft == "intent":
+        km["intent"] = {"type": "intent", "id": p["id"]}
+        focus_line = ('FOCUS — challenge ONLY the goal and its limits. Every finding must target "intent". '
+                      'Do not comment on any decision or path.')
+    elif ft == "decision":
+        fd = find_decision(p, focus.get("id"))
+        if not fd:
+            raise ValueError("Unknown decision.")
+        key = None
+        if fd["br"].get("forkDecisionId") is None:
+            mi = next(i for i, d in enumerate((main or {}).get("decisions") or []) if d["id"] == fd["dec"]["id"])
+            key = "d" + str(mi + 1)
+        else:
+            bi = next((i for i, b in enumerate(vbranches) if b["id"] == fd["br"]["id"]), -1)
+            if bi >= 0:
+                j = next(i for i, d in enumerate(fd["br"]["decisions"]) if d["id"] == fd["dec"]["id"])
+                key = f"b{bi + 1}.{j + 1}"
+        if not key:
+            raise ValueError("Unknown decision.")
+        body = ["THE DECISION:"] + dec_lines(key, fd["dec"], "")
+        focus_line = ('FOCUS — challenge ONLY this decision and the options it rejected. Every finding must target one of: '
+                      + ", ".join('"' + k + '"' for k in km) + ". Do not comment on anything else.")
+    elif ft == "branch":
+        bi = next((i for i, b in enumerate(vbranches) if b["id"] == focus.get("id")), -1)
+        if bi < 0:
+            raise ValueError("Unknown path.")
+        b = vbranches[bi]
+        bk = "b" + str(bi + 1)
+        km[bk] = {"type": "branch", "id": b["id"]}
+        body.append(f'PATH [{bk}] "{b.get("name", "")}" — status: {b.get("status")}'
+                    + ('. Closed because: ' + (b.get("closedReason") or "-") if b.get("status") == "closed" else ""))
+        for i, d in enumerate(b.get("decisions") or []):
+            body.extend(dec_lines(f"{bk}.{i + 1}", d, "  "))
+        focus_line = ('FOCUS — challenge ONLY this parallel path and its decisions. Every finding must target one of: '
+                      + ", ".join('"' + k + '"' for k in km) + ". Do not comment on anything else.")
+    else:
+        raise ValueError("Unknown focus.")
+    allowed_ids = {v["id"] for v in km.values() if v["type"] in ("decision", "option", "branch")}
+
+    def in_focus(f):
+        if ft == "intent":
+            return f.get("targetType") == "intent"
+        if f.get("targetType") == "intent":
+            return False
+        return f.get("targetId") in allowed_ids
+
+    open_f = [f for f in p.get("findings", []) if f.get("state") == "open" and in_focus(f)]
+    res_f = [f for f in p.get("findings", []) if f.get("state") == "resolved" and in_focus(f)]
+    lines += ["", focus_line, ""] + body
+    lines.append("")
+    lines.append("EXISTING OPEN FINDINGS ON THIS (do not repeat): " + (" | ".join(f.get("text", "") for f in open_f) if open_f else "none"))
+    lines.append("EXISTING RESOLVED FINDINGS ON THIS (do not repeat): " + (" | ".join(f.get("text", "") for f in res_f) if res_f else "none"))
+    lines.append("")
+    lines.append("TODAY: " + today_iso())
+    return {"text": "\n".join(lines), "keymap": km}
+
+
+def _finding_in_focus(p, f, focus):
+    if not focus:
+        return True
+    ft = focus.get("type")
+    if ft == "intent":
+        return f.get("targetType") == "intent"
+    if ft == "decision":
+        return f.get("targetId") == focus.get("id") and f.get("targetType") in ("decision", "option")
+    if ft == "branch":
+        if f.get("targetType") == "branch" and f.get("targetId") == focus.get("id"):
+            return True
+        if f.get("targetType") in ("decision", "option"):
+            fd = find_decision(p, f.get("targetId") or "")
+            return bool(fd and fd["br"].get("id") == focus.get("id"))
+        return False
+    return True
 
 
 # ───────────────────────── findings ─────────────────────────
@@ -706,23 +816,33 @@ def _add_finding(p, f, source):
     return nf
 
 
-def recheck_plan(pid, model=None):
-    """Run local rules + DeepSeek Challenger on a stored plan. Returns (plan, added, ai_error)."""
+def recheck_plan(pid, model=None, focus=None):
+    """Run local rules + DeepSeek Challenger on a stored plan (optionally scoped to one decision/branch/intent).
+    Returns (plan, added, ai_error)."""
     p = get_plan(pid)
     if not p:
         raise KeyError("plan not found")
+    if focus and focus.get("type") not in ("intent", "decision", "branch"):
+        raise ValueError("Unknown focus type.")
     added = []
     for f in local_findings(p):
+        if focus and not _finding_in_focus(p, f, focus):
+            continue
         added.append(_add_finding(p, f, "rule"))
     ai_error = None
     if has_key():
         try:
-            pt = plan_for_ai(p)
+            pt = plan_for_ai(p, focus)
+            usr = ("Here is the plan:\n\n" + pt["text"]
+                   + ("\n\nFOCUS: this check is limited to the focus above. Every finding must target a key inside it." if focus else "")
+                   + "\n\nReturn JSON: {\"findings\":[{\"target\":\"<key from the plan>\",\"short\":\"...\",\"text\":\"...\"}]}. 0 to 2 findings.")
             out = deepseek([
                 {"role": "system", "content": CHALLENGER_SYSTEM},
-                {"role": "user", "content": "Here is the plan:\n\n" + pt["text"] + "\n\nReturn JSON: {\"findings\":[{\"target\":\"<key from the plan>\",\"short\":\"...\",\"text\":\"...\"}]}. 0 to 2 findings."},
+                {"role": "user", "content": usr},
             ], json_mode=True, temperature=0.4, max_tokens=900, timeout=60, model=model)
             for f in normalize_ai_findings(p, out, pt["keymap"]):
+                if focus and not _finding_in_focus(p, f, focus):
+                    continue
                 added.append(_add_finding(p, f, "ai"))
         except Exception as e:
             ai_error = str(e)[:160]
@@ -774,23 +894,29 @@ def build_plan_from_ai(o):
     if not main_decs:
         raise ValueError("The sessions did not contain a clear plan.")
     branch_list = []
-    for raw in (o.get("branches") or [])[:4]:
+    for raw in (o.get("branches") or [])[:10]:
         if not isinstance(raw, dict):
             continue
+        fa = raw.get("forkAfter")
+        fork_goal = fa is None or (isinstance(fa, str) and fa.strip().lower() in ("", "0", "goal", "the goal", "none", "root"))
         try:
-            fork_after = int(raw.get("forkAfter") or 1)
+            fork_after = int(fa or 0)
         except Exception:
-            fork_after = 1
-        fork_after = min(max(fork_after, 1), len(main_decs))
+            fork_after = 0
         decs = [d for d in (_mk_decision(x) for x in (raw.get("decisions") or [])[:4]) if d]
         if not decs:
             continue
+        if fork_goal or fork_after <= 0:
+            fork_id = "@goal"
+        else:
+            fork_after = min(fork_after, len(main_decs))
+            fork_id = main_decs[fork_after - 1]["id"]
         closed = raw.get("status") == "closed"
         branch_list.append({
-            "id": uid("b"), "name": clean(raw.get("name"), 48) or "Another path",
-            "forkDecisionId": main_decs[fork_after - 1]["id"],
+            "id": uid("b"), "name": clean(raw.get("name"), 48) or clean(decs[0].get("title"), 40) or "Another path",
+            "forkDecisionId": fork_id,
             "status": "closed" if closed else "active",
-            "closedReason": (clean(raw.get("closedReason"), 160) or "Closed.") if closed else None,
+            "closedReason": (clean(raw.get("closedReason"), 180) or "Closed.") if closed else None,
             "closedAt": now_iso() if closed else None, "reopenedAt": None,
             "decisions": decs,
         })

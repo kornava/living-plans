@@ -655,6 +655,14 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .shelf-cap{font:600 9px var(--mono);letter-spacing:.13em;text-transform:uppercase;fill:var(--faint)}
 .topics{max-height:min(50vh,470px)}
 
+/* ── v4.2: inline scoped-recheck note ── */
+.rnote{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:9px 11px;border-radius:10px;background:rgba(250,244,230,.85);border:1px solid var(--amber-line);font:500 12.5px/1.5 var(--sans);color:var(--ink-2)}
+.rnote svg{width:12px;height:12px;flex:0 0 12px;margin-top:2px;color:var(--amber)}
+.rnote.quiet{background:var(--card-2);border-color:var(--line);color:var(--muted)}
+.rnote.quiet svg{color:var(--faint)}
+.rnote.err{border-color:#E3C2B4;background:#FBF0EA;color:#8A3A1C}
+.rnote.err svg{color:#B0552E}
+
 </style>
 </head>
 <body>
@@ -1586,7 +1594,7 @@ function renderSidebarList(){
     const cnt = openFindings(p).length;
     const dcount = p.branches.reduce((n, b) => n + b.decisions.length, 0);
     const active = S.ui.view === 'plan' && S.ui.planId === p.id;
-    const sub = dcount + ' decision' + (dcount === 1 ? '' : 's') + ' · ' + (cnt ? '<span class="chk">' + cnt + ' to check</span>' : 'all calm');
+    const sub = dcount + ' decision' + (dcount === 1 ? '' : 's') + ' · ' + (cnt ? '<span class="chk">' + cnt + ' to check</span>' : 'nothing new');
     return '<button class="plan-row' + (active ? ' active' : '') + '" data-act="openPlan" data-id="' + p.id + '">' +
       '<span class="pt">' + esc(p.title) + '</span>' +
       '<span class="ps">' + sub + '</span>' +
@@ -2039,11 +2047,11 @@ function syncSelection(){
   }
 }
 function selectBy(type, id){
-  selection = { type: type, id: id }; draft = null;
+  selection = { type: type, id: id }; draft = null; SCR = null;
   syncSelection(); renderInspector();
 }
-function selectIntent(){ selection = { type: 'intent' }; draft = null; syncSelection(); renderInspector(); }
-function closeInspector(){ selection = null; draft = null; syncSelection(); renderInspector(); }
+function selectIntent(){ selection = { type: 'intent' }; draft = null; SCR = null; syncSelection(); renderInspector(); }
+function closeInspector(){ selection = null; draft = null; SCR = null; syncSelection(); renderInspector(); }
 function scrollToEl(sel){
   requestAnimationFrame(() => {
     const el = document.querySelector(sel);
@@ -2164,11 +2172,11 @@ function decisionInspector(p, fd){
       (dec.detail ? '<section class="insp-sec"><h3 class="lbl">More detail</h3><p class="prose">' + esc(dec.detail) + '</p></section>' : '') +
       '<section class="insp-sec"><h3 class="lbl">What it assumes</h3>' + (dec.assumptions.length ? dec.assumptions.map(assRow).join('') : '<p class="quiet">Nothing written down yet. Edit to add one.</p>') + '</section>' +
       '<section class="insp-sec"><h3 class="lbl">Instead of</h3>' + (dec.notChosen.length ? dec.notChosen.map((n, i) => ncRow(p, dec, n, i)).join('') : '<p class="quiet">Nothing ignored here.</p>') + '</section>' +
-      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + recheckNote('decision:' + dec.id) + '</section>' +
     '</div>' +
     '<div class="insp-foot">' +
       '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Parallel path</button>' +
-      '<button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>' +
+      '<button class="btn" data-act="recheckScope" data-scope="decision" data-id="' + dec.id + '" title="Recheck this decision only">' + ic('refresh') + ' Recheck</button>' +
       '<button class="btn" data-act="editDecision">' + ic('edit') + ' Edit</button>' +
     '</div>';
 }
@@ -2181,11 +2189,11 @@ function intentInspector(p){
       '<section class="insp-sec"><h3 class="lbl">Limits</h3>' +
         (p.intent.limits.length ? '<div class="ilimits">' + p.intent.limits.map(l => '<div class="ilimit">' + ic('limit') + '<span>' + esc(l.text) + '</span></div>').join('') + '</div>' : '<p class="quiet">No limits written down. Limits keep a plan honest.</p>') +
       '</section>' +
-      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'intent', p.id) + '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'intent', p.id) + recheckNote('intent') + '</section>' +
     '</div>' +
     '<div class="insp-foot">' +
       '<button class="btn primary grow" data-act="editIntent">' + ic('edit') + ' Edit goal</button>' +
-      '<button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>' +
+      '<button class="btn" data-act="recheckScope" data-scope="intent" title="Recheck the goal only">' + ic('refresh') + ' Recheck</button>' +
     '</div>';
 }
 function branchInspector(p, b){
@@ -2196,8 +2204,8 @@ function branchInspector(p, b){
   if(b.forkedFromOption) sub += ' · from the rejected option “' + esc(b.forkedFromOption) + '”';
   const fs = allFindingsFor(p, 'branch', b.id);
   const footer = isClosed
-    ? '<button class="btn accent grow" data-act="reopenBranch">' + ic('fork') + ' Reopen path</button><button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>'
-    : '<button class="btn primary grow" data-act="addDecision" data-branch="' + b.id + '">' + ic('plus') + ' Add decision</button><button class="btn" data-act="startCloseBranch">Close this path</button>';
+    ? '<button class="btn accent grow" data-act="reopenBranch">' + ic('fork') + ' Reopen path</button><button class="btn" data-act="recheckScope" data-scope="branch" data-id="' + b.id + '" title="Recheck this path only">' + ic('refresh') + ' Recheck</button>'
+    : '<button class="btn primary grow" data-act="addDecision" data-branch="' + b.id + '">' + ic('plus') + ' Add decision</button><button class="btn" data-act="recheckScope" data-scope="branch" data-id="' + b.id + '" title="Recheck this path only">' + ic('refresh') + '</button><button class="btn" data-act="startCloseBranch">Close</button>';
   let body = '';
   if(isClosed){
     body += '<section class="insp-sec"><h3 class="lbl">Why this path stopped</h3>' +
@@ -2211,7 +2219,8 @@ function branchInspector(p, b){
       b.decisions.map((d, i) => '<button data-act="selectDecisionJump" data-id="' + d.id + '"><span class="n">·</span><span>' + esc(d.title) + '</span></button>').join('') +
       '</div></section>';
   }
-  if(fs.length) body += '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'branch', b.id) + '</section>';
+  const brNote = recheckNote('branch:' + b.id);
+  if(fs.length || brNote) body += '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'branch', b.id) + brNote + '</section>';
   const dotCls = openFindingsFor(p, 'branch', b.id).length ? 'amber' : (isClosed ? 'faint' : '');
   return inspHead('Path <span class="sep">·</span> ' + (isClosed ? 'Stopped ' + fmtDate(b.closedAt) : 'Open'), dotCls) +
     '<div class="insp-body">' +
@@ -2497,7 +2506,8 @@ const CHALLENGER_SYSTEM = [
   'Reply with JSON only: {"findings":[{"target":"...","short":"...","text":"..."}]}'
 ].join('\n');
 
-function planForAI(p){
+function planForAI(p, focus){
+  if(focus) return focusedPlanForAI(p, focus);
   const lines = []; const keyMap = {};
   lines.push('GOAL: ' + p.intent.need);
   lines.push('LIMITS: ' + (p.intent.limits.length ? p.intent.limits.map(l => l.text).join(' · ') : 'none written'));
@@ -2548,7 +2558,93 @@ function planForAI(p){
   lines.push('', 'EXISTING OPEN FINDINGS (do not repeat): ' + (openF.length ? openF.map(f => '[' + findKey(f) + '] ' + f.text).join(' | ') : 'none'));
   lines.push('EXISTING RESOLVED FINDINGS (do not repeat): ' + (resF.length ? resF.map(f => f.text + (f.resolution ? ' (resolved: ' + f.resolution + ')' : '')).join(' | ') : 'none'));
   lines.push('', 'TODAY: ' + new Date().toISOString().slice(0, 10));
+  keyMap.intent = { type: 'intent', id: p.id };
   return { text: lines.join('\n'), keyMap: keyMap };
+}
+
+function focusedPlanForAI(p, focus){
+  const head = [
+    'GOAL: ' + p.intent.need,
+    'LIMITS: ' + (p.intent.limits.length ? p.intent.limits.map(l => l.text).join(' · ') : 'none written')
+  ];
+  const body = []; const keyMap = {};
+  const main = mainBranch(p);
+  const branches = validBranches(p);
+  const addDec = (key, d, indent) => {
+    keyMap[key] = { type: 'decision', id: d.id };
+    body.push(indent + '[' + key + '] ' + d.title + ' — Why: ' + (d.why || '-'));
+    if(d.detail) body.push(indent + '    Detail: ' + d.detail);
+    if(d.assumptions.length) body.push(indent + '    Assumes: ' + d.assumptions.map(a => a.text).join('; '));
+    if(d.notChosen.length){
+      const bits = d.notChosen.map((n, i) => {
+        const k = key + '.o' + (i + 1);
+        keyMap[k] = { type: 'option', id: d.id, optionIndex: i };
+        return '[' + k + '] ' + n.text + (n.why ? ' (' + n.why + ')' : '');
+      });
+      body.push(indent + '    Instead of: ' + bits.join('; '));
+    }
+  };
+  const ft = focus.type;
+  let focusLine = '';
+  if(ft === 'intent'){
+    keyMap.intent = { type: 'intent', id: p.id };
+    focusLine = 'FOCUS — challenge ONLY the goal and its limits. Every finding must target "intent". Do not comment on any decision or path.';
+  } else if(ft === 'decision'){
+    let d = null, key = null;
+    const mi = main.decisions.findIndex(x => x.id === focus.id);
+    if(mi >= 0){ d = main.decisions[mi]; key = 'd' + (mi + 1); }
+    else {
+      for(let bi = 0; bi < branches.length && !key; bi++){
+        const j = branches[bi].decisions.findIndex(x => x.id === focus.id);
+        if(j >= 0){ d = branches[bi].decisions[j]; key = 'b' + (bi + 1) + '.' + (j + 1); }
+      }
+    }
+    if(!key) return planForAI(p);
+    addDec(key, d, '');
+    focusLine = 'FOCUS — challenge ONLY this decision and the options it rejected. Every finding must target one of: ' + Object.keys(keyMap).map(k => '"' + k + '"').join(', ') + '. Do not comment on anything else.';
+  } else if(ft === 'branch'){
+    const bi = branches.findIndex(b => b.id === focus.id);
+    if(bi < 0) return planForAI(p);
+    const b = branches[bi]; const bk = 'b' + (bi + 1);
+    keyMap[bk] = { type: 'branch', id: b.id };
+    body.push('PATH [' + bk + '] "' + b.name + '" — status: ' + b.status + (b.status === 'closed' ? '. Closed because: ' + (b.closedReason || '-') : ''));
+    b.decisions.forEach((d, i) => addDec(bk + '.' + (i + 1), d, '  '));
+    focusLine = 'FOCUS — challenge ONLY this parallel path and its decisions. Every finding must target one of: ' + Object.keys(keyMap).map(k => '"' + k + '"').join(', ') + '. Do not comment on anything else.';
+  } else {
+    return planForAI(p);
+  }
+  const allowedIds = new Set(Object.keys(keyMap).map(k => keyMap[k].id));
+  const inF = f => ft === 'intent' ? f.targetType === 'intent' : (f.targetType !== 'intent' && allowedIds.has(f.targetId));
+  const openF = p.findings.filter(f => f.state === 'open' && inF(f));
+  const resF = p.findings.filter(f => f.state === 'resolved' && inF(f));
+  const lines = head.concat(['', focusLine, ''], body, ['',
+    'EXISTING OPEN FINDINGS ON THIS (do not repeat): ' + (openF.length ? openF.map(f => f.text).join(' | ') : 'none'),
+    'EXISTING RESOLVED FINDINGS ON THIS (do not repeat): ' + (resF.length ? resF.map(f => f.text).join(' | ') : 'none'),
+    '', 'TODAY: ' + new Date().toISOString().slice(0, 10)]);
+  return { text: lines.join('\n'), keyMap: keyMap };
+}
+
+function findingInFocus(p, f, focus){
+  if(!focus) return true;
+  if(focus.type === 'intent') return f.targetType === 'intent';
+  if(focus.type === 'decision') return f.targetId === focus.id && (f.targetType === 'decision' || f.targetType === 'option');
+  if(focus.type === 'branch'){
+    if(f.targetType === 'branch' && f.targetId === focus.id) return true;
+    if(f.targetType === 'decision' || f.targetType === 'option'){
+      const fd = findDecision(p, f.targetId);
+      return !!(fd && fd.br.id === focus.id);
+    }
+    return false;
+  }
+  return true;
+}
+
+let SCR = null;
+function recheckNote(selKey){
+  if(!SCR || SCR.key !== selKey) return '';
+  if(SCR.error) return '<div class="rnote err">' + ic('sparkle') + '<span>Challenger check failed: ' + esc(String(SCR.error).slice(0, 120)) + '</span></div>';
+  if(SCR.n) return '<div class="rnote">' + ic('sparkle') + '<span>Just checked — ' + SCR.n + ' new finding' + (SCR.n === 1 ? '' : 's') + ' on this ' + SCR.what + '.</span></div>';
+  return '<div class="rnote quiet">' + ic('sparkle') + '<span>' + esc(SCR.msg || 'Just checked — nothing new.') + '</span></div>';
 }
 
 function addFinding(p, f, source){
@@ -2603,17 +2699,18 @@ function normalizeAiFindings(p, out, keyMap){
 }
 async function runPass(p, opts){
   opts = opts || {};
+  const focus = opts.focus || null;
   const added = [];
-  localFindings(p).forEach(f => added.push(addFinding(p, f, 'rule')));
+  localFindings(p).forEach(f => { if(!focus || findingInFocus(p, f, focus)) added.push(addFinding(p, f, 'rule')); });
   let aiError = null;
   if(S.settings.apiKey && opts.ai !== false){
     try{
-      const planText = planForAI(p);
+      const planText = planForAI(p, focus);
       const out = await aiChat([
         { role: 'system', content: CHALLENGER_SYSTEM },
-        { role: 'user', content: 'Here is the plan:\n\n' + planText.text + '\n\nReturn JSON: {"findings":[{"target":"<key from the plan>","short":"...","text":"..."}]}. 0 to 2 findings.' }
+        { role: 'user', content: 'Here is the plan:\n\n' + planText.text + (focus ? '\n\nFOCUS: this check is limited to the focus above. Every finding must target a key inside it.' : '') + '\n\nReturn JSON: {"findings":[{"target":"<key from the plan>","short":"...","text":"..."}]}. 0 to 2 findings.' }
       ], { json: true, temperature: 0.4, max_tokens: 900, timeout: 60000 });
-      normalizeAiFindings(p, out, planText.keyMap).forEach(f => added.push(addFinding(p, f, 'ai')));
+      normalizeAiFindings(p, out, planText.keyMap).forEach(f => { if(!focus || findingInFocus(p, f, focus)) added.push(addFinding(p, f, 'ai')); });
     }catch(err){ aiError = (err && err.message) ? err.message : 'AI check failed'; }
   }
   p.lastCheckedAt = nowISO();
@@ -2667,6 +2764,45 @@ async function recheckCurrent(){
     else toast(noResultMessage(res.aiError));
   }
 }
+async function recheckScoped(scope, id){
+  if(checking) return;
+  const p = plan(); if(!p) return;
+  const pid = p.id;
+  const focus = scope === 'intent' ? { type: 'intent' } : { type: scope, id: id };
+  const selKey = scope === 'intent' ? 'intent' : (scope + ':' + id);
+  const what = scope === 'intent' ? 'goal' : (scope === 'branch' ? 'path' : 'decision');
+  checking = true; setCheckingVisual();
+  showThinking('Challenger is reading this ' + what + '…');
+  let res;
+  if(NET.ok){
+    try{
+      await flushServer();
+      const r = await apiCall('/api/plans/recheck', { id: pid, model: S.settings.model || DEFAULT_MODEL, focus: focus }, { timeout: 90000 });
+      if(r.plan) replacePlan(r.plan);
+      res = { added: r.added || [], aiError: r.aiError || null };
+    }catch(err){
+      try{ res = await runPass(plan(), { focus: focus }); save(); }
+      catch(e2){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+    }
+  } else {
+    try{ res = await runPass(p, { focus: focus }); }catch(err){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+    save();
+  }
+  checking = false; hideThinking();
+  markFreshAdded(res.added);
+  SCR = { key: selKey, n: (res.added || []).length, what: what, error: res.aiError || null,
+          msg: (!res.aiError && !aiAvailable()) ? 'Built-in checks found nothing new.' : null };
+  renderSidebarList(); renderTopbar();
+  const stillHere = S.plans.some(x => x.id === pid);
+  if(S.ui.view === 'plan' && S.ui.planId === pid && stillHere){
+    renderStagePlan({ animate: false, keepScroll: true });
+    renderInspector(); syncSelection();
+    if(res.added && res.added.length) toast(res.added.length + ' finding' + (res.added.length === 1 ? '' : 's') + ' on this ' + what + '.');
+    else toast(res.aiError ? ('Challenger check failed: ' + String(res.aiError).slice(0, 110))
+      : (!aiAvailable() ? 'Built-in checks found nothing new here.' : 'Nothing new on this ' + what + '.'));
+  }
+}
+
 async function runPassInbox(){
   if(checking) return;
   checking = true; setCheckingVisual();
@@ -3168,12 +3304,14 @@ async function draftFromSession(){
         'Write in English, in plain everyday words the owner will still recognise a month from now.',
         'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects and assumes — in their own terms. The assistant is only context: keep its suggestions only where the owner accepted or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands or code details into the plan unless the owner adopted them.',
         'Put yourself in the owner\'s place: a month later they should nod at every line — nothing they would not understand or never said. Deduce where they are heading.',
+        'Before you answer, test every main-path decision: could it have been made without the one above it? If yes, it is NOT a main step — move it to "branches" (forkAfter 0, or the step it truly depends on). Keep the main path to roughly 1 to 3 steps unless the dependency is real and obvious.',
         'Shape of the JSON:',
         '- "title": plan name, max 6 words, as the owner would say it.',
         '- "goal": one sentence from the owner\'s point of view. Max 160 characters.',
         '- "limits": 0 to 5 hard limits the owner stated or clearly showed. Never turn a decision into a limit.',
-        '- "decisions": the main path, in time order. As many as the sessions truly hold (3, 12, 20 — no cap; do not pad). Each: "title" (2–7 words, verb-first when an action, max 60 chars), "why" (one plain sentence in the owner\'s terms, max 90 chars), "detail" (optional 1–2 sentences, max 320 chars), "assumptions" (0–4 short strings), "notChosen" (0–4 rejected options {"text": max 50, "why": max 80}, including good options seriously weighed).',
-        '- "branches": 0 to 4 alternative paths. A route the owner tried and dropped → status "closed" with their reason; a parallel route → "open". Each: "name" (max 40), "forkAfter" (1-based main decision), "status", "closedReason" (when closed), "decisions" (1–3, same shape).',
+        '- DEPENDENCIES FIRST — most choices are PARALLEL, not serial. A decision goes on the MAIN PATH only when it truly depends on the one before it; merely being in time order or on the same project does not count. A goal with 8 independent choices has a 1-decision main path and 8 parallel paths forked at 0.',
+        '- "decisions": the main path — only the dependent chain, 1 to 20 (often just 1 or 2; no padding). Each: "title" (2–7 words, verb-first when an action, max 60 chars), "why" (one plain sentence in the owner\'s terms, max 90 chars), "detail" (optional 1–2 sentences, max 320 chars), "assumptions" (0–4 short strings), "notChosen" (0–4 rejected options {"text": max 50, "why": max 80}, including good options seriously weighed).',
+        '- "branches": the PARALLEL paths — every independent decision and every alternative route (up to 10; a wide fan is normal). Each: "name" (max 40, the owner\'s words), "forkAfter" (0 when it depends on no main decision — the usual case — else the 1-based main decision it genuinely depends on), "status" ("open" or "closed" with "closedReason" in the owner\'s words), "decisions" (1–3, same shape; chain them inside the path only when one truly depends on the previous).',
         'If the transcript has no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.'
       ].join('\n');
@@ -3295,16 +3433,18 @@ function buildPlanFromAI(o){
   };
   const mainDecs = (Array.isArray(o.decisions) ? o.decisions : []).map(mk).filter(Boolean).slice(0, 20);
   if(!mainDecs.length) throw new Error('The session did not contain a clear plan. Try a longer session.');
-  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 4).map(raw => {
+  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 10).map(raw => {
     raw = (raw && typeof raw === 'object') ? raw : {};
-    const name = clean(raw.name, 48) || 'Another path';
-    const forkAfter = Math.min(Math.max(parseInt(raw.forkAfter, 10) || 1, 1), mainDecs.length);
     const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 4);
     if(!decs.length) return null;
+    const name = clean(raw.name, 48) || clean(decs[0].title, 40) || 'Another path';
+    const fa = raw.forkAfter;
+    const isGoalFork = fa == null || fa === '' || fa === 0 || fa === '0' || fa === 'goal' || fa === 'the goal' || fa === 'none' || isNaN(parseInt(fa, 10)) || parseInt(fa, 10) <= 0;
+    const forkId = isGoalFork ? '@goal' : mainDecs[Math.min(Math.max(parseInt(fa, 10), 1), mainDecs.length) - 1].id;
     const closed = raw.status === 'closed';
     return {
-      id: uid('b'), name: name, forkDecisionId: mainDecs[forkAfter - 1].id, status: closed ? 'closed' : 'active',
-      closedReason: closed ? (clean(raw.closedReason, 160) || 'Closed.') : null,
+      id: uid('b'), name: name, forkDecisionId: forkId, status: closed ? 'closed' : 'active',
+      closedReason: closed ? (clean(raw.closedReason, 180) || 'Closed.') : null,
       closedAt: closed ? nowISO() : null, reopenedAt: null, decisions: decs
     };
   }).filter(Boolean);
@@ -3399,6 +3539,7 @@ document.addEventListener('click', function(e){
     case 'confirmDeletePlan': confirmDeletePlan(); break;
     case 'openInbox': closeMenu(); openInbox(); break;
     case 'recheck': recheckCurrent(); break;
+    case 'recheckScope': recheckScoped(t.dataset.scope, t.dataset.id || null); break;
     case 'runPass': runPassInbox(); break;
     case 'selectIntent': selectIntent(); break;
     case 'selectNode': selectBy('decision', t.dataset.id); break;
