@@ -468,24 +468,26 @@ def _draft_system():
         'Put yourself in the owner\'s place: opening this plan later, they should nod at every line — nothing in it should be something they do not understand or never said. Deduce the direction they are heading: where they lean, what they quietly ruled out, what they keep coming back to.',
         'A decision is a choice the owner made or a position they clearly took. Title it 2 to 7 words, concrete, starting with a verb when it is an action — e.g. "Use WhatsApp, not Telegram".',
         'Context that is not a decision (facts learned, prices, steps the assistant did alone, tool tips) belongs in the "detail" of the decision it informed — or is left out.',
-        'DEPENDENCIES FIRST — most choices are PARALLEL, not serial. Put a decision on the main path ONLY when it truly depends on the decision just before it — it could not have been made, or makes no sense, without that earlier choice (e.g. choosing a hosting plan after choosing the platform). Choices that are merely in time order, on the same topic, or part of the same project are INDEPENDENT and do NOT chain. A goal with 8 independent choices has a 1-decision main path and 8 parallel paths forked at 0 — that is the normal, expected shape.',
-        'Before you answer, test every main-path decision: could it have been made without the one above it? If yes, it is NOT a main step — move it to "branches" (forkAfter 0, or the step it truly depends on). A main path of 4 or more steps almost always means independent choices were chained: keep the main path to roughly 1 to 3 steps unless the dependency is real and obvious.',
-        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a path. Cover every real choice the owner made; there is NO cap on the count — 3, 12 or 20 are all fine, as many as the sessions truly hold. Do not pad with trivia and do not merge two distinct choices.',
+        'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, and give each one "after" — 0 when it does not depend on an earlier choice (the normal case: most choices are independent and run in parallel), or the 1-based number of the earlier decision in your list that it truly depends on.',
+        'A real dependency means the later choice could not have been made, or makes no sense, without the earlier one — e.g. "Publish on GitHub Pages" after "Start with one self-contained HTML file". Merely being later in time, on the same topic, or part of the same project is NOT a dependency: write 0. If you cannot state the dependency in one short clause, write 0. Typically 70% or more of decisions have "after": 0; chains of 2 are fine; chains of 3+ are rare.',
+        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a route. Cover every real choice the owner made; there is NO cap on the count — 3, 12 or 20 are all fine. Do not pad with trivia and do not merge two distinct choices.',
         'Shape of the JSON:',
-        '- "title": plan name, max 6 words, as the owner would say it. Example: "Build the Living Plans app".',
+        '- "title": plan name, max 6 words, as the owner would say it.',
         '- "goal": one sentence from the owner\'s point of view — the outcome they want. Max 160 characters.',
-        '- "limits": 0 to 5 hard limits the owner stated or clearly showed (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
-        '- "decisions": the MAIN PATH — the dependent chain only (1 to 20; often just the first step or two). Each:',
+        '- "limits": 0 to 5 hard limits the owner stated or clearly showed (budget, time, things they refuse to do). Max 90 characters each. Never turn a decision into a limit.',
+        '- "decisions": every choice the owner made, in time order. Each:',
         '    "title": 2 to 7 words, max 60 characters.',
-        '    "why": ONE plain sentence in the owner\'s terms, max 90 characters, ideally a single line. The real reason they chose it.',
-        '    "detail": optional 1 or 2 sentences, max 320 characters — only what helps the owner remember why.',
+        '    "why": ONE plain sentence in the owner\'s terms, max 90 characters, ideally a single line.',
+        '    "detail": optional 1 or 2 sentences, max 320 characters.',
         '    "assumptions": 0 to 4 short things the choice rests on, max 90 characters each.',
-        '    "notChosen": 0 to 4 options that were on the table and rejected, especially good ones the owner seriously weighed: {"text": max 50 chars, "why": max 80 chars, in the owner\'s terms}.',
-        '- "branches": the PARALLEL paths — every independent decision, and every alternative route the owner tried or weighed. Up to 10 branches; a wide fan is normal. Each:',
-        '    "name": max 40 characters, the owner\'s words for what the path is about (e.g. "Pricing", "Where to host it").',
-        '    "forkAfter": 0 when the path depends on NO main decision (forked from the goal — the usual case), or the 1-based number of the main decision it genuinely depends on.',
-        '    "status": "open" when the owner still holds that choice, "closed" when they tried or considered it and dropped it — then "closedReason" is required: max 140 characters, the owner\'s reason.',
-        '    "decisions": 1 to 3 decisions, same shape as above; chain them inside the path only when one truly depends on the previous.',
+        '    "notChosen": 0 to 4 options that were on the table and rejected, especially good ones the owner seriously weighed: {"text": max 50 chars, "why": max 80 chars}.',
+        '    "after": 0 (independent — the usual case) or the 1-based number of the earlier decision it truly depends on.',
+        '- "branches": 0 to 6 ALTERNATIVE routes the owner tried or seriously weighed and DROPPED (not independent decisions — those are in "decisions"). Each:',
+        '    "name": max 40 characters, the owner\'s words for the route.',
+        '    "forkAfter": the 1-based number of the decision in "decisions" where the route splits off.',
+        '    "status": "closed" (include "closedReason": the owner\'s reason, max 140 characters; if you do not have the owner\'s real reason, do not mark it closed — use "open" or leave the route out).',
+        '    "decisions": 1 to 3 decisions of the dropped route, same shape as above without "after".',
+        'Leave "branches" empty when the owner dropped no route.',
         'If the sessions hold no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.',
     ])
@@ -863,7 +865,7 @@ def _trim(text, max_chars):
     return text[:head] + "\n\n[... middle of the session left out because it was very long ...]\n\n" + text[-tail:]
 
 
-def _mk_decision(raw):
+def _mk_decision(raw, date=None):
     if not isinstance(raw, dict):
         return None
     title = clean(raw.get("title"), 70)
@@ -882,56 +884,110 @@ def _mk_decision(raw):
             nc.append({"text": clean(x.get("text"), 60), "why": clean(x.get("why"), 90)})
     nc = [n for n in nc if n["text"]]
     return {
-        "id": uid("d"), "title": title, "date": now_iso(),
+        "id": uid("d"), "title": title, "date": date or now_iso(),
         "why": clean(raw.get("why"), 180), "detail": clean(raw.get("detail"), 500),
         "assumptions": ass, "notChosen": nc,
     }
 
 
-def build_plan_from_ai(o):
+def build_plan_from_ai(o, date=None):
     o = o if isinstance(o, dict) else {}
-    main_decs = [d for d in (_mk_decision(x) for x in (o.get("decisions") or [])[:20]) if d]
-    if not main_decs:
+    date_iso = date or now_iso()
+    raw_list = [x for x in (o.get("decisions") or []) if isinstance(x, dict)][:24]
+    items, pos_to_item = [], {}
+    for pos, raw in enumerate(raw_list, start=1):
+        d = _mk_decision(raw, date_iso)
+        if not d:
+            continue
+        try:
+            aft = raw.get("after") if raw.get("after") is not None else (raw.get("dependsOn") or 0)
+            aft = int(aft or 0)
+        except Exception:
+            aft = 0
+        pos_to_item[pos] = len(items)
+        items.append({"d": d, "aft": aft, "pos": pos})
+    if not items:
         raise ValueError("The sessions did not contain a clear plan.")
+    n = len(items)
+    parent = [-1] * n
+    for i, it in enumerate(items):
+        if it["aft"] > 0 and it["aft"] != it["pos"]:
+            j = pos_to_item.get(it["aft"])
+            if j is not None and j < i:
+                parent[i] = j
+    children = [[] for _ in range(n)]
+    for i in range(n):
+        if parent[i] >= 0:
+            children[parent[i]].append(i)
+    depth = [1] * n
+    for i in range(n - 1, -1, -1):
+        if children[i]:
+            depth[i] = 1 + max(depth[c] for c in children[i])
+    roots = sorted([i for i in range(n) if parent[i] == -1], key=lambda i: (-depth[i], i))
+    main_idx, cur = [], roots[0]
+    while cur is not None:
+        main_idx.append(cur)
+        kids = sorted(children[cur], key=lambda c: (-depth[c], c))
+        cur = kids[0] if kids else None
+    main_pos = {i: k for k, i in enumerate(main_idx)}
+    main_decs = [items[i]["d"] for i in main_idx]
+
+    groups = {}
+    for i in range(n):
+        if i in main_pos:
+            continue
+        c, seen = i, set()
+        while parent[c] != -1 and parent[c] not in main_pos and c not in seen:
+            seen.add(c)
+            c = parent[c]
+        groups.setdefault(c, []).append(i)
     branch_list = []
-    for raw in (o.get("branches") or [])[:10]:
+    for key in sorted(groups.keys(), key=lambda k: min(groups[k])):
+        idxs = sorted(groups[key])
+        p = parent[key]
+        fork_id = main_decs[main_pos[p]]["id"] if (p != -1 and p in main_pos) else "@goal"
+        decs = [items[i]["d"] for i in idxs]
+        branch_list.append({
+            "id": uid("b"), "name": clean(decs[0].get("title"), 44) or "Another path",
+            "forkDecisionId": fork_id, "status": "active",
+            "closedReason": None, "closedAt": None, "reopenedAt": None,
+            "forkedFromOption": None, "decisions": decs,
+        })
+    for raw in (o.get("branches") or [])[:8]:
         if not isinstance(raw, dict):
             continue
-        fa = raw.get("forkAfter")
-        fork_goal = fa is None or (isinstance(fa, str) and fa.strip().lower() in ("", "0", "goal", "the goal", "none", "root"))
-        try:
-            fork_after = int(fa or 0)
-        except Exception:
-            fork_after = 0
-        decs = [d for d in (_mk_decision(x) for x in (raw.get("decisions") or [])[:4]) if d]
+        decs = [d for d in (_mk_decision(x, date_iso) for x in (raw.get("decisions") or [])[:4]) if d]
         if not decs:
             continue
-        if fork_goal or fork_after <= 0:
-            fork_id = "@goal"
-        else:
-            fork_after = min(fork_after, len(main_decs))
-            fork_id = main_decs[fork_after - 1]["id"]
-        closed = raw.get("status") == "closed"
+        reason = clean(raw.get("closedReason"), 180)
+        closed = raw.get("status") == "closed" and bool(reason)
+        try:
+            fa = int(raw.get("forkAfter") or 0)
+        except Exception:
+            fa = 0
+        j = pos_to_item.get(fa)
+        fork_id = main_decs[main_pos[j]]["id"] if (j is not None and j in main_pos) else "@goal"
         branch_list.append({
             "id": uid("b"), "name": clean(raw.get("name"), 48) or clean(decs[0].get("title"), 40) or "Another path",
-            "forkDecisionId": fork_id,
-            "status": "closed" if closed else "active",
-            "closedReason": (clean(raw.get("closedReason"), 180) or "Closed.") if closed else None,
-            "closedAt": now_iso() if closed else None, "reopenedAt": None,
-            "decisions": decs,
+            "forkDecisionId": fork_id, "status": "closed" if closed else "active",
+            "closedReason": reason if closed else None,
+            "closedAt": date_iso if closed else None, "reopenedAt": None,
+            "forkedFromOption": None, "decisions": decs,
         })
+    branch_list = branch_list[:14]
     limits = []
     for x in (o.get("limits") or [])[:5]:
-        t = clean(x if isinstance(x, str) else (x or {}).get("text"), 70)
+        t = clean(x if isinstance(x, str) else (x or {}).get("text"), 120)
         if t:
             limits.append({"id": uid("l"), "text": t})
+    main_branch = {"id": "main", "name": "Main path", "forkDecisionId": None, "status": "active",
+                   "closedReason": None, "closedAt": None, "reopenedAt": None, "decisions": main_decs}
     return {
         "id": uid("p"), "title": clean(o.get("title"), 70) or "Plan from sessions",
         "intent": {"need": clean(o.get("goal"), 320) or "Not written yet — edit the goal.",
-                   "limits": limits, "createdAt": now_iso(), "updatedAt": now_iso(), "recheckBy": None},
-        "createdAt": now_iso(), "updatedAt": now_iso(), "lastCheckedAt": None,
-        "branches": [{"id": "main", "name": "Main path", "forkDecisionId": None, "status": "active",
-                      "closedReason": None, "closedAt": None, "reopenedAt": None, "decisions": main_decs}] + branch_list,
+                   "limits": limits, "createdAt": date_iso, "updatedAt": date_iso, "recheckBy": None},
+        "createdAt": date_iso, "updatedAt": date_iso, "lastCheckedAt": None,
+        "branches": [main_branch] + branch_list,
         "findings": [],
     }
 
@@ -958,10 +1014,17 @@ def draft_from_sessions(session_ids, language="English", length="short"):
     blocks = []
     total = 0
     used = 0
+    latest = None
     for sid in ids:
         s = read_session_text(sid)
         if not s:
             continue
+        try:
+            dt = _parse_iso(s.get("date") or "")
+            if latest is None or dt > latest:
+                latest = dt
+        except Exception:
+            pass
         budget = min(26000, max(8000, 62000 // max(1, len(ids))))
         block = f"=== SESSION {used + 1} | {s['title']} | {s['date']} ===\n{s['text']}"
         block = _trim(block, budget)
@@ -979,7 +1042,7 @@ def draft_from_sessions(session_ids, language="English", length="short"):
         {"role": "system", "content": _draft_system()},
         {"role": "user", "content": usr},
     ], json_mode=True, temperature=0.4, max_tokens=6000, timeout=180)
-    plan = build_plan_from_ai(out)
+    plan = build_plan_from_ai(out, date=(latest.isoformat() if latest else None))
     upsert_plan(plan)
     return plan
 

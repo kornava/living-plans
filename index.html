@@ -663,6 +663,26 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .rnote.err{border-color:#E3C2B4;background:#FBF0EA;color:#8A3A1C}
 .rnote.err svg{color:#B0552E}
 
+/* ── v5: root-parallel section header, hero actions, hidden duplicate labels ── */
+.roothead{display:flex;align-items:center;gap:8px;width:748px;height:42px;box-sizing:border-box;padding:14px 2px 0;border-top:1px dashed var(--line-2);font:600 10px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--muted)}
+.roothead .rh-ic{display:inline-flex;color:var(--accent)}
+.roothead .rh-ic svg{width:12px;height:12px}
+.roothead .rh-s{color:var(--faint);letter-spacing:.07em;font-weight:500}
+.hero-actions{margin-top:12px;display:flex;justify-content:center}
+.roothead{font:600 12px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.roothead .rh-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roothead .rh-s{color:var(--faint);font:500 11px var(--sans);letter-spacing:0;white-space:nowrap}
+.roothead{position:absolute}
+.roothead{justify-content:center}
+.roothead.first{border-top:0;height:30px;padding-top:2px}
+.tree-foot{display:flex;justify-content:center;padding:30px 0 64px;position:relative;z-index:2}
+.limit{font-size:12px;color:var(--ink-2);padding:4px 11px}
+.ghost{color:var(--ink-2);border-color:#CEC4B3}
+.ghost .plus{border-color:#CEC4B3;color:var(--ink-2)}
+.roothead{font-size:13px;color:var(--ink)}
+.roothead .rh-s{color:var(--muted)}
+.limit{white-space:normal;text-align:left}
+
 </style>
 </head>
 <body>
@@ -747,6 +767,7 @@ const KEY = 'livingplans.v4';
 const CARD_W = 330, COL_GAP = 56, PITCH = CARD_W + COL_GAP;
 const ROW_GAP = 44, FORK_GAP = 36, MIN_SCALE = 0.7;
 const SHELF_COL_GAP = 56, SHELF_ROW_GAP = 62, NEST_INDENT = 26;
+const SHELF_INLINE_MAX = 2;  // fork groups bigger than this become their own section after the main path
 const AI_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-flash';
 const MODELS = [
@@ -1344,7 +1365,7 @@ function save(){ saveLocal(); serverChanged(); }
 
 /* ── server connection (optional) ──────── */
 let NET = { ok: false, base: '', ai: false, model: '', version: '', error: '' };
-let SYNC = { last: {}, timer: null, dirty: false, flushing: false, pulling: false, pollId: null, warnedAt: 0 };
+let SYNC = { last: {}, timer: null, dirty: false, flushing: false, pulling: false, pollId: null, warnedAt: 0, firstPull: true };
 let pendingHashPlan = null;
 saveLocal();
 function apiUrl(path){ return (NET.base || '') + path; }
@@ -1456,10 +1477,12 @@ async function pullServerPlans(){
       if(S.plans.length){ SYNC.last = {}; await flushServer(); }
     } else if(sigOfPlans(serverPlans) !== sigOfPlans(S.plans)){
       const serverIds = new Set(serverPlans.map(p => p.id));
-      const serverIsExactSubset = serverPlans.every(sp => { const lp = S.plans.find(x => x.id === sp.id); return lp && JSON.stringify(lp) === JSON.stringify(sp); }) && S.plans.some(p => !serverIds.has(p.id));
+      const serverIsExactSubset = SYNC.firstPull && serverPlans.every(sp => { const lp = S.plans.find(x => x.id === sp.id); return lp && JSON.stringify(lp) === JSON.stringify(sp); }) && S.plans.some(p => !serverIds.has(p.id));
       if(serverIsExactSubset){
-        // The server holds an older, smaller copy (e.g. a seed upload was interrupted): finish pushing, don't overwrite local.
+        // Boot only: the server holds an older, smaller copy (a seed upload was interrupted) — finish pushing.
+        // After the first pull, a smaller server is a deletion from another device, not a partial upload.
         serverPlans.forEach(sp => { SYNC.last[sp.id] = JSON.stringify(sp); });
+        SYNC.firstPull = false;
         await flushServer();
         SYNC.pulling = false;
         return;
@@ -1480,6 +1503,7 @@ async function pullServerPlans(){
       serverPlans.forEach(p => { SYNC.last[p.id] = JSON.stringify(p); });
     }
   }catch(err){ /* quiet; next poll retries */ }
+  SYNC.firstPull = false;
   SYNC.pulling = false;
   if(window.__booted) syncServerFooter();
 }
@@ -1652,11 +1676,20 @@ function planHTML(p){
     ? '<span class="lim-key">Limits</span>' + p.intent.limits.map(l => '<span class="limit">' + ic('limit') + esc(l.text) + '</span>').join('')
     : '';
   const parts = [];
+  parts.push('<div class="roothead first" data-key="mainhead"><span class="rh-t">Main path</span><span class="rh-s"> · steps that depend on the one above</span></div>');
   main.decisions.forEach((d, i) => parts.push(nodeHTML(p, main, d, i)));
   parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add a dependent step">' +
     '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add a dependent step' : 'Add the first step') + '</span></button>');
+  const heads = [];
+  if(vb.some(b => b.forkDecisionId === '@goal')) heads.push(['roothead', 'Parallel paths from the goal', 'independent of the main path']);
+  main.decisions.forEach(d => {
+    const ks = vb.filter(b => b.forkDecisionId === d.id);
+    if(ks.length > SHELF_INLINE_MAX) heads.push(['sect-' + d.id, 'Parallel paths forked at “' + d.title + '”', ks.length + ' path' + (ks.length === 1 ? '' : 's')]);
+  });
+  heads.forEach(hh => parts.push('<div class="roothead" data-key="' + hh[0] + '"><span class="rh-ic">' + ic('fork') + '</span><span class="rh-t">' + esc(hh[1]) + '</span><span class="rh-s"> · ' + esc(hh[2]) + '</span></div>'));
   vb.forEach(b => {
-    parts.push(bheadHTML(p, b));
+    const bhHtml = bheadHTML(p, b);
+    if(bhHtml) parts.push(bhHtml);
     b.decisions.forEach((d, i) => parts.push(nodeHTML(p, b, d, i)));
     if(b.status === 'closed') parts.push(stopHTML(p, b));
     else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a dependent step to this path">' +
@@ -1667,9 +1700,7 @@ function planHTML(p){
       '<div class="hero-eyebrow"><span>Goal</span><span class="edot"></span></div>' +
       '<div class="intent-hit" role="button" tabindex="0" data-act="selectIntent" aria-label="Open the goal">' +
         '<h1 class="hero-title">' + esc(p.intent.need) + '</h1>' +
-        '<div class="limits">' + limitsHtml + flagHtml +
-          '<button class="hero-add" data-act="newPathFromGoal" title="Start a parallel path that does not depend on any step below">' + ic('plus') + '<span>Parallel path</span></button>' +
-        '</div>' +
+        '<div class="limits">' + limitsHtml + flagHtml + '</div>' +
       '</div>' +
     '</div>' +
     '<div class="stem"></div>' +
@@ -1677,6 +1708,7 @@ function planHTML(p){
       '<svg class="wires" id="wires" aria-hidden="true"></svg>' +
       parts.join('') +
     '</div></div></div>' +
+    '<div class="tree-foot"><button class="hero-add" data-act="newPathFromGoal" title="Add a parallel path that does not depend on any step of the main path">' + ic('fork') + '<span>Add a path from the goal</span></button></div>' +
     '<div class="swipe-hint">Swipe sideways to see the side paths</div>';
 }
 function nodeHTML(p, b, d, idx){
@@ -1717,6 +1749,7 @@ function nodeHTML(p, b, d, idx){
 }
 function bheadHTML(p, b){
   const fn = openFindingsFor(p, 'branch', b.id).length;
+  if(b.status !== 'closed' && !fn && b.decisions.length && (!b.name || String(b.name).trim().toLowerCase() === String(b.decisions[0].title).trim().toLowerCase())) return '';
   return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Parallel path: ' + esc(b.name) + '">' +
     '<span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span>' +
     (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') +
@@ -1751,6 +1784,8 @@ function layoutTree(animate){
   const branchFirstCard = {};                  // branchId -> y of its first card top
   const forkWires = [];                        // {x, tapY, dotY|null, tapDot|null, toX, toY, closed}
   const shelfBoxes = [];                       // dashed group frame around a shelf with 2+ paths
+  const pendingShelves = [];                   // big fork groups laid out as sections after the main path
+  const sectionRails = [];                     // vertical bus inside a parallel section (header -> row taps)
   const childrenOf = id => branches.filter(b => b.forkDecisionId === id && !used.has(b.id));
 
   function endKeyFor(b){ return b.status === 'closed' ? 'stop-' + b.id : 'bg-' + b.id; }
@@ -1761,8 +1796,10 @@ function layoutTree(animate){
     let y = yStart;
     if(!isMainCol){
       const bk = 'bh-' + branch.id;
-      items[bk] = { left: left, y: y };
-      y += (heights[bk] || 0) + 6;
+      if(heights[bk] != null){
+        items[bk] = { left: left, y: y };
+        y += (heights[bk] || 0) + 6;
+      }
     }
     branch.decisions.forEach((d, ix) => {
       const k = 'd-' + d.id;
@@ -1775,8 +1812,12 @@ function layoutTree(animate){
       const kids = childrenOf(d.id);
       if(kids.length){
         if(isMainCol){
-          const sb = layoutShelf(kids, left, y + ROW_GAP, d, y);
-          y = sb + 14;
+          if(kids.length > SHELF_INLINE_MAX){
+            pendingShelves.push({ id: d.id, kids: kids });
+          } else {
+            const sb = layoutShelf(kids, left, y + ROW_GAP, d, y);
+            y = sb + 14;
+          }
         } else {
           y += ROW_GAP;
           for(const k2 of kids){
@@ -1832,40 +1873,58 @@ function layoutTree(animate){
     return shelfBottom;
   }
 
-  // Root forks (parallel paths that depend on no step): a shelf right under the goal.
-  let y0 = 0;
-  const rootKids = branches.filter(b => b.forkDecisionId === '@goal' && !used.has(b.id));
-  if(rootKids.length){
-    let y = 0;
-    for(let r = 0; r * 2 < rootKids.length; r++){
-      const chunk = rootKids.slice(r * 2, r * 2 + 2);
-      let rowBottom = y;
-      const tapY = r === 0 ? 0 : y - 12;
-      chunk.forEach((b, ci) => {
-        const rightSlot = (chunk.length === 1) || ci === 1;
-        const colLeft = TC + (rightSlot ? SLOT_R : SLOT_L);
-        used.add(b.id);
-        const bottom = layoutColumn(b, colLeft, y, false);
-        forkWires.push({ x: TC, tapY: tapY, dotY: null, toX: colLeft + TC, toY: branchFirstCard[b.id], closed: b.status === 'closed' });
-        rowBottom = Math.max(rowBottom, bottom);
-      });
-      y = rowBottom + SHELF_ROW_GAP;
-    }
-    y0 = (y - SHELF_ROW_GAP) + 52;
-  }
-
-  // Trunk (main path) + its final ghost.
-  const mainBottom = layoutColumn(main, 0, y0, true);
+  // Main path head + trunk.
+  const headW0 = (SLOT_R + CARD_W - SLOT_L) + 32;
+  const mainHeadH = heights['mainhead'] != null ? (heights['mainhead'] || 0) : 0;
+  if(heights['mainhead'] != null) items['mainhead'] = { left: TC - headW0 / 2, y: 0, w: headW0 };
+  const mainBottom = layoutColumn(main, 0, mainHeadH ? mainHeadH + 26 : 0, true);
   items['ghost'] = { left: 0, y: mainBottom + ROW_GAP };
   const lastKey = main.decisions.length ? 'd-' + main.decisions[main.decisions.length - 1].id : null;
   if(lastKey) colSeq[main.id].push({ key: 'ghost', cx: TC, top: mainBottom + ROW_GAP, bottom: mainBottom + ROW_GAP + (heights['ghost'] || 0) });
+
+  // Parallel sections come AFTER the main path: root forks, then big fork groups (forked at a step).
+  function layoutParallelSection(headKey, kids, topY){
+    const headW = (SLOT_R + CARD_W - SLOT_L) + 32;
+    const headY = topY + 60;
+    const hasHead = heights[headKey] != null;
+    if(hasHead) items[headKey] = { left: TC - headW / 2, y: headY, w: headW };
+    const hh = hasHead ? (heights[headKey] || 0) : 0;
+    const shelfTop = headY + hh + 22;
+    const rowGap = 78;
+    let y = shelfTop;
+    let lastTapY = headY + hh;
+    for(let r = 0; r * 2 < kids.length; r++){
+      const chunk = kids.slice(r * 2, r * 2 + 2);
+      let rowBottom = y;
+      const tapY = r === 0 ? (headY + hh) : (y - 16);
+      if(r > 0) lastTapY = Math.max(lastTapY, tapY);
+      chunk.forEach((b, ci) => {
+        const colLeft = (kids.length === 1) ? (TC - CARD_W / 2) : (TC + (ci === 1 ? SLOT_R : SLOT_L));
+        used.add(b.id);
+        const bottom = layoutColumn(b, colLeft, y, false);
+        forkWires.push({ x: TC, tapY: tapY, dotY: null, tapDot: r === 0 ? null : tapY, toX: colLeft + TC, toY: branchFirstCard[b.id], closed: b.status === 'closed' });
+        rowBottom = Math.max(rowBottom, bottom);
+      });
+      y = rowBottom + rowGap;
+    }
+    const sb = y - rowGap;
+    if(lastTapY > headY + hh + 4) sectionRails.push({ x: TC, y1: headY + hh, y2: lastTapY });
+    if(kids.length >= 2){
+      shelfBoxes.push({ x: TC + SLOT_L - 16, y: shelfTop - 16, w: (SLOT_R + CARD_W) - SLOT_L + 32, h: sb - shelfTop + 30, n: kids.length, root: true });
+    }
+    return sb;
+  }
+  let cursorY = items['ghost'].y + (heights['ghost'] || 0);
+  const rootKids = branches.filter(b => b.forkDecisionId === '@goal' && !used.has(b.id));
+  if(rootKids.length) cursorY = layoutParallelSection('roothead', rootKids, cursorY);
+  pendingShelves.forEach(ps => { cursorY = layoutParallelSection('sect-' + ps.id, ps.kids, cursorY); });
 
   // Bounds & positions.
   let minX = 0, maxX = CARD_W, maxY = 0;
   Object.keys(items).forEach(k => {
     const it = items[k];
     minX = Math.min(minX, it.left);
-    maxX = Math.max(maxX, it.left + CARD_W);
+    maxX = Math.max(maxX, it.left + (it.w || CARD_W));
     maxY = Math.max(maxY, it.y + (heights[k] || 0));
   });
   const PAD = 22;
@@ -1903,10 +1962,11 @@ function layoutTree(animate){
     const tapDot = w.tapDot != null ? '<circle cx="' + fx + '" cy="' + rnd(w.tapDot) + '" r="2.1" fill="#C2B7A2"/>' : '';
     (w.closed ? closedP : activeP).push(path + dot + tapDot);
   });
+  const railsHTML = sectionRails.map(r => '<path class="w-fork" d="M ' + rnd(r.x + shift) + ' ' + rnd(r.y1) + ' V ' + rnd(r.y2) + '"/>').join('');
   const boxesHTML = shelfBoxes.map(b => '<rect class="shelf-box" x="' + rnd(b.x + shift) + '" y="' + rnd(b.y) + '" width="' + rnd(b.w) + '" height="' + rnd(b.h) + '" rx="22"/>' +
-    (b.n > 1 ? '<text class="shelf-cap" x="' + rnd(b.x + shift + 20) + '" y="' + rnd(b.y + b.h - 10) + '">' + b.n + ' parallel paths · forked at this step</text>' : '')).join('');
+    (b.n > 1 && !b.root ? '<text class="shelf-cap" x="' + rnd(b.x + shift + 20) + '" y="' + rnd(b.y + b.h - 10) + '">' + b.n + ' parallel paths · forked at this step</text>' : '')).join('');
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = boxesHTML + closedP.join('') + mainP.join('') + activeP.join('');
+  svg.innerHTML = boxesHTML + railsHTML + closedP.join('') + mainP.join('') + activeP.join('');
   tree.style.width = W + 'px'; tree.style.height = H + 'px';
   box.style.width = '0px'; box.style.height = '0px';
   applyScale();
@@ -3304,14 +3364,14 @@ async function draftFromSession(){
         'Write in English, in plain everyday words the owner will still recognise a month from now.',
         'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects and assumes — in their own terms. The assistant is only context: keep its suggestions only where the owner accepted or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands or code details into the plan unless the owner adopted them.',
         'Put yourself in the owner\'s place: a month later they should nod at every line — nothing they would not understand or never said. Deduce where they are heading.',
-        'Before you answer, test every main-path decision: could it have been made without the one above it? If yes, it is NOT a main step — move it to "branches" (forkAfter 0, or the step it truly depends on). Keep the main path to roughly 1 to 3 steps unless the dependency is real and obvious.',
+        'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, with "after": 0 when it does not depend on an earlier choice (the normal case — most choices are independent and run in parallel), or the 1-based number of the earlier decision it truly depends on. A real dependency means the later choice could not have been made, or makes no sense, without the earlier one. Merely being later in time or on the same project is NOT a dependency — write 0. Typically 70%+ of decisions have "after": 0; chains of 2 are fine; chains of 3+ are rare.',
         'Shape of the JSON:',
         '- "title": plan name, max 6 words, as the owner would say it.',
         '- "goal": one sentence from the owner\'s point of view. Max 160 characters.',
         '- "limits": 0 to 5 hard limits the owner stated or clearly showed. Never turn a decision into a limit.',
-        '- DEPENDENCIES FIRST — most choices are PARALLEL, not serial. A decision goes on the MAIN PATH only when it truly depends on the one before it; merely being in time order or on the same project does not count. A goal with 8 independent choices has a 1-decision main path and 8 parallel paths forked at 0.',
-        '- "decisions": the main path — only the dependent chain, 1 to 20 (often just 1 or 2; no padding). Each: "title" (2–7 words, verb-first when an action, max 60 chars), "why" (one plain sentence in the owner\'s terms, max 90 chars), "detail" (optional 1–2 sentences, max 320 chars), "assumptions" (0–4 short strings), "notChosen" (0–4 rejected options {"text": max 50, "why": max 80}, including good options seriously weighed).',
-        '- "branches": the PARALLEL paths — every independent decision and every alternative route (up to 10; a wide fan is normal). Each: "name" (max 40, the owner\'s words), "forkAfter" (0 when it depends on no main decision — the usual case — else the 1-based main decision it genuinely depends on), "status" ("open" or "closed" with "closedReason" in the owner\'s words), "decisions" (1–3, same shape; chain them inside the path only when one truly depends on the previous).',
+        '- "decisions": every choice the owner made, in time order — no cap (3, 12 or 20; do not pad). Each: "title" (2–7 words, verb-first when an action, max 60 chars), "why" (one plain sentence in the owner\'s terms, max 90 chars), "detail" (optional, max 320 chars), "assumptions" (0–4), "notChosen" (0–4 rejected options {"text": max 50, "why": max 80}), "after" (0, or the 1-based number of the earlier decision it truly depends on).',
+        '- "branches": 0 to 6 ALTERNATIVE routes the owner tried and DROPPED (not independent decisions — those go in "decisions"). Each: "name" (max 40), "forkAfter" (1-based number of the decision it split from), "status": "closed" with "closedReason" in the owner\'s words (if you do not have the real reason, do not mark it closed), "decisions" (1–3, same shape without "after").',
+        'Leave "branches" empty when the owner dropped no route.',
         'If the transcript has no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.'
       ].join('\n');
@@ -3420,40 +3480,83 @@ function sessionModalHTML(st){
 
 function buildPlanFromAI(o){
   o = (o && typeof o === 'object') ? o : {};
+  const dateISO = nowISO();
   const mk = (raw) => {
     raw = (raw && typeof raw === 'object') ? raw : {};
     const title = clean(raw.title, 70);
     if(!title) return null;
-    const ass = (Array.isArray(raw.assumptions) ? raw.assumptions : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 4).map(t => ({ id: uid('a'), text: t, checkedAt: null, recheckBy: null }));
+    const ass = (Array.isArray(raw.assumptions) ? raw.assumptions : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 4).map(x => ({ id: uid('a'), text: x, checkedAt: null, recheckBy: null }));
     const nc = (Array.isArray(raw.notChosen) ? raw.notChosen : []).map(x => {
       if(typeof x === 'string') return { text: clean(x, 60), why: '' };
       return { text: clean(x && x.text, 60), why: clean(x && x.why, 90) };
     }).filter(n => n.text).slice(0, 4);
-    return { id: uid('d'), title: title, date: nowISO(), why: clean(raw.why, 180), detail: clean(raw.detail, 500), assumptions: ass, notChosen: nc };
+    return { id: uid('d'), title: title, date: dateISO, why: clean(raw.why, 180), detail: clean(raw.detail, 500), assumptions: ass, notChosen: nc };
   };
-  const mainDecs = (Array.isArray(o.decisions) ? o.decisions : []).map(mk).filter(Boolean).slice(0, 20);
-  if(!mainDecs.length) throw new Error('The session did not contain a clear plan. Try a longer session.');
-  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 10).map(raw => {
-    raw = (raw && typeof raw === 'object') ? raw : {};
+  const rawList = (Array.isArray(o.decisions) ? o.decisions : []).slice(0, 24);
+  const items = []; const posToItem = {};
+  rawList.forEach((raw, k) => {
+    if(!raw || typeof raw !== 'object') return;
+    const d = mk(raw); if(!d) return;
+    const aft = parseInt(raw.after != null ? raw.after : (raw.dependsOn != null ? raw.dependsOn : 0), 10) || 0;
+    posToItem[k + 1] = items.length;
+    items.push({ d: d, aft: aft, pos: k + 1 });
+  });
+  if(!items.length) throw new Error('The session did not contain a clear plan. Try a longer session.');
+  const n = items.length;
+  const parent = new Array(n).fill(-1);
+  items.forEach((it, i) => {
+    if(it.aft > 0 && it.aft !== it.pos){ const j = posToItem[it.aft]; if(j != null && j < i) parent[i] = j; }
+  });
+  const children = Array.from({ length: n }, () => []);
+  for(let i = 0; i < n; i++) if(parent[i] >= 0) children[parent[i]].push(i);
+  const depth = new Array(n).fill(1);
+  for(let i = n - 1; i >= 0; i--) if(children[i].length) depth[i] = 1 + Math.max.apply(null, children[i].map(c => depth[c]));
+  const roots = [];
+  for(let i = 0; i < n; i++) if(parent[i] === -1) roots.push(i);
+  roots.sort((a, b) => (depth[b] - depth[a]) || (a - b));
+  const mainIdx = [];
+  let cur = roots[0];
+  while(cur != null){
+    mainIdx.push(cur);
+    const kids = children[cur].slice().sort((a, b) => (depth[b] - depth[a]) || (a - b));
+    cur = kids.length ? kids[0] : null;
+  }
+  const mainPos = new Map(); mainIdx.forEach((i, k) => mainPos.set(i, k));
+  const mainDecs = mainIdx.map(i => items[i].d);
+  const groups = new Map();
+  for(let i = 0; i < n; i++){
+    if(mainPos.has(i)) continue;
+    let c = i; const seen = new Set();
+    while(parent[c] !== -1 && !mainPos.has(parent[c]) && !seen.has(c)){ seen.add(c); c = parent[c]; }
+    if(!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(i);
+  }
+  const branchList = [];
+  const keys = Array.from(groups.keys()).sort((a, b) => Math.min.apply(null, groups.get(a)) - Math.min.apply(null, groups.get(b)));
+  for(const key of keys){
+    const idxs = groups.get(key).slice().sort((a, b) => a - b);
+    const p = parent[key];
+    const forkId = (p !== -1 && mainPos.has(p)) ? mainDecs[mainPos.get(p)].id : '@goal';
+    const decs = idxs.map(i => items[i].d);
+    branchList.push({ id: uid('b'), name: clean(decs[0].title, 44) || 'Another path', forkDecisionId: forkId, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, forkedFromOption: null, decisions: decs });
+  }
+  for(const raw of (Array.isArray(o.branches) ? o.branches : []).slice(0, 8)){
+    if(!raw || typeof raw !== 'object') continue;
     const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 4);
-    if(!decs.length) return null;
-    const name = clean(raw.name, 48) || clean(decs[0].title, 40) || 'Another path';
-    const fa = raw.forkAfter;
-    const isGoalFork = fa == null || fa === '' || fa === 0 || fa === '0' || fa === 'goal' || fa === 'the goal' || fa === 'none' || isNaN(parseInt(fa, 10)) || parseInt(fa, 10) <= 0;
-    const forkId = isGoalFork ? '@goal' : mainDecs[Math.min(Math.max(parseInt(fa, 10), 1), mainDecs.length) - 1].id;
-    const closed = raw.status === 'closed';
-    return {
-      id: uid('b'), name: name, forkDecisionId: forkId, status: closed ? 'closed' : 'active',
-      closedReason: closed ? (clean(raw.closedReason, 180) || 'Closed.') : null,
-      closedAt: closed ? nowISO() : null, reopenedAt: null, decisions: decs
-    };
-  }).filter(Boolean);
-  const limits = (Array.isArray(o.limits) ? o.limits : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 70)).filter(Boolean).slice(0, 5).map(t => ({ id: uid('l'), text: t }));
+    if(!decs.length) continue;
+    const reason = clean(raw.closedReason, 180);
+    const closed = raw.status === 'closed' && reason;
+    const fa = parseInt(raw.forkAfter, 10) || 0;
+    const j = posToItem[fa];
+    const forkId = (j != null && mainPos.has(j)) ? mainDecs[mainPos.get(j)].id : '@goal';
+    branchList.push({ id: uid('b'), name: clean(raw.name, 48) || clean(decs[0].title, 40) || 'Another path', forkDecisionId: forkId, status: closed ? 'closed' : 'active', closedReason: closed ? reason : null, closedAt: closed ? dateISO : null, reopenedAt: null, forkedFromOption: null, decisions: decs });
+  }
+  const limits = (Array.isArray(o.limits) ? o.limits : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 5).map(x => ({ id: uid('l'), text: x }));
   return {
     id: uid('p'), title: clean(o.title, 70) || 'Plan from a session',
-    intent: { need: clean(o.goal, 320) || 'Not written yet — edit the goal.', limits: limits, createdAt: nowISO(), updatedAt: nowISO(), recheckBy: null },
-    createdAt: nowISO(), updatedAt: nowISO(), lastCheckedAt: null,
-    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: mainDecs }].concat(branchList),
+    intent: { need: clean(o.goal, 320) || 'Not written yet — edit the goal.', limits: limits, createdAt: dateISO, updatedAt: dateISO, recheckBy: null },
+    createdAt: dateISO, updatedAt: dateISO, lastCheckedAt: null,
+    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: mainDecs }].concat(branchList.slice(0, 14)),
     findings: []
   };
 }

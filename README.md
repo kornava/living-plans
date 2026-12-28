@@ -118,9 +118,11 @@ API the web app uses — no copy-paste.
 - Drafts are always in plain English and uncapped in count (3 to 20 decisions, as many as the sessions hold) —
   there are no Language or Length settings. The draft prompt is **owner-centric**: it records what you
   decided or rejected in your own words, and ignores the assistant's process unless you adopted it.
-- **Drafts come out parallel, not chained.** Only steps that truly depend on the one before stay on
-  the main path; independent choices become parallel paths forked from the goal (or from the step
-  they depend on) — up to 10 paths.
+- **Drafts come out parallel, not chained.** The drafter lists every decision with its dependency
+  (`after: 0` = independent — the usual case); the app builds the tree: the main path is the one real
+  chain, everything independent becomes a parallel path forked from the goal (or from the step it
+  hangs from), shown in framed sections after the spine — `Main path`, then `Parallel paths from the
+  goal`, then `Parallel paths forked at "…"`.
 - A Challenger pass returns **0 to 2 findings**. "Nothing new" is a normal, quiet answer.
 - Findings carry `targetType`: `intent`, `decision`, `branch` or `option` (with a 0-based
   `optionIndex` on the decision).

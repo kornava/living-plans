@@ -648,3 +648,23 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .rnote.quiet svg{color:var(--faint)}
 .rnote.err{border-color:#E3C2B4;background:#FBF0EA;color:#8A3A1C}
 .rnote.err svg{color:#B0552E}
+
+/* ── v5: root-parallel section header, hero actions, hidden duplicate labels ── */
+.roothead{display:flex;align-items:center;gap:8px;width:748px;height:42px;box-sizing:border-box;padding:14px 2px 0;border-top:1px dashed var(--line-2);font:600 10px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--muted)}
+.roothead .rh-ic{display:inline-flex;color:var(--accent)}
+.roothead .rh-ic svg{width:12px;height:12px}
+.roothead .rh-s{color:var(--faint);letter-spacing:.07em;font-weight:500}
+.hero-actions{margin-top:12px;display:flex;justify-content:center}
+.roothead{font:600 12px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.roothead .rh-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roothead .rh-s{color:var(--faint);font:500 11px var(--sans);letter-spacing:0;white-space:nowrap}
+.roothead{position:absolute}
+.roothead{justify-content:center}
+.roothead.first{border-top:0;height:30px;padding-top:2px}
+.tree-foot{display:flex;justify-content:center;padding:30px 0 64px;position:relative;z-index:2}
+.limit{font-size:12px;color:var(--ink-2);padding:4px 11px}
+.ghost{color:var(--ink-2);border-color:#CEC4B3}
+.ghost .plus{border-color:#CEC4B3;color:var(--ink-2)}
+.roothead{font-size:13px;color:var(--ink)}
+.roothead .rh-s{color:var(--muted)}
+.limit{white-space:normal;text-align:left}
