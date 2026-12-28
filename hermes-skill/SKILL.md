@@ -44,7 +44,7 @@ choice — including a rejected option that now looks better.
 | `sessions` | `query?`, `limit?` | the profile's Hermes sessions (id, title, messages, snippet) |
 | `scan` | `refresh?`, `query?` | **deep high-reasoning scan of ALL sessions** → topics worth a plan, including themes scattered across sessions (20–60 s; cached) |
 | `candidates` | `query?`, `refresh?` | quick LLM triage of recent sessions only |
-| `draft` | `session_ids` (one or **several**), `language?`, `length?` | merges the sessions into ONE new plan, saves it, returns summary + url |
+| `draft` | `session_ids` (one or **several**) | merges the sessions into ONE new plan, saves it, returns summary + url. The model returns a flat list of decisions with `after` (0 = independent — most choices); the server builds the forest — main path = deepest chain, everything else parallel forked at the goal or at the step it hangs from; `branches` holds only dropped routes. No language/length options |
 | `url` | `plan_id?` | app / deep-link URL |
 
 ## Workflow A — "turn this / my sessions into a living plan"
@@ -58,8 +58,9 @@ Most plans span **more than one session**. Never draft from a single session by 
 2. Pick the cluster(s) that match what the owner asked. If it is ambiguous, show 2–3 cluster titles
    with their session names and ask which one. If nothing fits, use
    `living_plans(action="sessions", query="...")` and choose ids yourself.
-3. `living_plans(action="draft", session_ids=[...all ids of the cluster...], language="English", length="detailed")`.
+3. `living_plans(action="draft", session_ids=[...all ids of the cluster...])`.
    One call = one plan merged from every session you pass. Pass every related session together.
+   Never offer or pass `language` / `length` — the modal and API dropped them on the owner's ask.
 4. Reply with 3 lines: title, goal, the decision titles (max 6 shown). Then open the preview:
    `desktop_preview(action="open", url="<url from draft>")`.
 5. Offer: "Want the Challenger to recheck it?" → `living_plans(action="recheck", plan_id=...)` and
@@ -71,13 +72,21 @@ Don't hand-write a plan from a session: the server has the tuned prompt (`lp_cor
 
 - **Recheck:** `living_plans(action="recheck", plan_id="p-...")` → report `added` findings only
   (0 findings = "Nothing new — it stayed quiet", never invent something).
+- **Scoped recheck (what the owner expects in the UI):** the Recheck button inside a decision, a
+  path or the goal checks **only that one** — `POST /api/plans/recheck {id, focus}` with `focus` =
+  `{type:'intent'}` | `{type:'decision', id}` | `{type:'branch', id}` — and answers inline in that
+  item's inspector (`.rnote` under Challenger) plus a toast; never the plan-wide results sheet.
+  Only the top-bar Recheck (or the tool's whole-plan `recheck`) checks the entire plan.
 - **Edit:** `get` → change the JSON → `save`. Keep ids stable. Findings: `targetType` is
   `intent` | `decision` | `branch` | `option`; option findings carry `optionIndex` (0-based) and
   `targetId` = the decision id. Resolve = set `state:"resolved"`, `resolvedAt`, `resolution`.
 - **Reopen a closed branch:** set `status:"active"`, `reopenedAt` = now, and resolve open findings
   on that branch with `resolution:"Path reopened."`.
-- **New branch:** add to `branches` with `forkDecisionId` = an existing decision id and 1+ decisions
-  (`{id:"d-...", title, date, why, detail, assumptions:[], notChosen:[]}`).
+- **New parallel path:** add to `branches` with `forkDecisionId` = an existing decision id (or
+  `"@goal"` for a path that depends on no step) and 1+ decisions (`{id:"d-...", title, date, why,
+  detail, assumptions:[], notChosen:[]}`). A path that replaces a rejected option also sets
+  `forkedFromOption` = that option's text. Chain a step serially only when it depends on the step
+  above; independent work is its own parallel path.
 
 Minimal plan shape:
 
@@ -93,14 +102,20 @@ Minimal plan shape:
 
 ```bash
 curl -s http://127.0.0.1:8790/api/plans | jq '.plans[] | {id,title}'
+curl -s -X POST http://127.0.0.1:8790/api/sessions/scan -H 'Content-Type: application/json' -d '{"refresh":true}'
 curl -s -X POST http://127.0.0.1:8790/api/sessions/candidates -H 'Content-Type: application/json' -d '{}'
 curl -s -X POST http://127.0.0.1:8790/api/sessions/list -H 'Content-Type: application/json' -d '{"query":""}'
 curl -s -X POST http://127.0.0.1:8790/api/ai/draft -H 'Content-Type: application/json' \
-  -d '{"sessionIds":["id-1","id-2"],"language":"English","length":"detailed"}'
+  -d '{"sessionIds":["id-1","id-2"]}'
 curl -s -X POST http://127.0.0.1:8790/api/plans/recheck -H 'Content-Type: application/json' -d '{"id":"p-..."}'
+curl -s -X POST http://127.0.0.1:8790/api/plans/recheck -H 'Content-Type: application/json' \
+  -d '{"id":"p-...","focus":{"type":"decision","id":"d-..."}}'   # focus: intent | decision | branch
 ```
 
 ## Working on the app or the plugin itself
+
+Internals and invariants (draft forest builder, shelf/section layout, sync guard, reseed + headless
+test recipe): `references/app-internals.md`.
 
 - **Rebuild the app:** `cd obsidian-vault/PRJTS/LivingPlans && node --check src/app.js && python3 build.py`
   → `app/index.html`. The server reads that file per request, so UI changes need no restart.
@@ -112,16 +127,106 @@ curl -s -X POST http://127.0.0.1:8790/api/plans/recheck -H 'Content-Type: applic
   `github-auth` skill). Pages rebuilds in ~30–90 s — grep the live page for a marker only the new
   build has before calling it live. Mac copy: `scp app/index.html
   saif@100.83.148.118:Documents/LivingPlans/index.html`.
-- **Reseeding:** delete `~/.hermes/profiles/projects/workspace/livingplans/plans.db*`, restart the
-  unit, then load the app once with `localStorage` cleared — one uninterrupted load uploads the 4
-  example plans. Never reload mid-first-upload: a half-seeded server would be adopted by the next
-  load (the pull has an exact-subset guard now, but don't rely on it in tests).
-- **Version the storage key** when the seed/format changes (`livingplans.v2` → `v3`), otherwise old
-  browser data hides the new examples.
-- **DeepSeek shape:** structured calls need `thinking: {"type":"disabled"}` + JSON mode; session
-  drafts cap ~26 000 chars per session and ~66 000 total (30–120 s; client timeout 200 s).
+- **Reseeding — close every client of the origin first.** Any open tab (Safari, the preview
+  pane, a headless test tab) holding old `S.plans` re-uploads it within its 9 s poll as soon as
+  the server is empty, undoing the wipe; a tab that booted before its storage was cleared pushes
+  first too. Recipe: close all clients at the server origin (on the Mac `pkill -x Safari`),
+  `rm -f ~/.hermes/profiles/projects/workspace/livingplans/plans.db*`, `systemctl --user restart
+  livingplans.service`, then load the app from a browser storage that never saw the app (an
+  isolated browser session) so the 4 seed plans upload once. Verify with
+  `curl -s http://127.0.0.1:8790/api/plans` before reopening the owner's tab. (The pull's
+  exact-subset guard applies **only to the first pull after a page boot** (`SYNC.firstPull`); after
+  that a smaller server is a deletion from another device and must be adopted — an unconditional
+  guard resurrects plans deleted in another client. The DB holds the owner's real drafts: never
+  wipe it during testing — draft your own test plan and delete only that id, after closing your
+  test tab.)
+- **Version the storage key** when the seed/format changes (current key `livingplans.v4`),
+  otherwise old browser data hides the new examples.
+- **DeepSeek shape:** structured calls use `thinking: {"type":"disabled"}` + JSON mode; session
+  drafts read up to ~26 000 chars per session and ~66 000 total, `max_tokens` 6000, server timeout
+  180 s, client timeout 260 s. The deep scan (`/api/sessions/scan`) is the opposite:
+  `thinking: {"type":"enabled"}` + `reasoning_effort: "high"` (the reply carries
+  `reasoning_content` beside `content`), per-session digests cached in `kv`, evidence (counts,
+  span) computed server-side, fingerprint cache `scan:v1:<query>`; `refresh:true` forces a new
+  pass, `max_tokens` 6000. **Thinking-enabled answers occasionally return malformed or truncated
+  JSON** — keep `parse_json_loose` tolerant (`strict=False` for raw newlines, trailing-comma
+  cleanup, balanced-brace extraction) and keep the one clean retry with `thinking: disabled`
+  inside `deepseek()`; a scan must never surface "The answer was not valid JSON." without that
+  retry having run.
+- **Scoped check internals:** `plan_for_ai(p, focus)` → `_focused_plan_text(p, focus)` sends only the
+  focus's keys (plus goal, limits and existing findings on it) with a FOCUS line; findings outside
+  the focus are dropped because they are absent from the returned keymap, and `recheck_plan(...,
+  focus)` filters local rules via `_finding_in_focus`. Both keymaps (`plan_for_ai` server and
+  `planForAI` JS) must contain `intent` (`{"type":"intent","id":p.id}`) — without it AI findings
+  aimed at the goal are silently dropped. The JS local fallback mirrors focus mode in
+  `planForAI(p, focus)` / `focusedPlanForAI` / `runPass(p, {focus})`.
 - **Plugin:** one tool (`living_plans`) in `plugins/living-plans/__init__.py` (legacy
   `register(ctx)`); after editing it, `cd` there and run `hermes plugins doctor . --ci`.
+
+### Design rules the owner has set for the UI (keep them when touching the app)
+
+- No numbering or status words on cards ("Decision 1 / 2 / 3" was called useless); a closed path
+  is simply gray, with a stop card that gives the reason.
+- A path's name is text on the wire, not a header box — a new path is one card, not two boxes.
+- The fork `+` sits on the **bottom edge** of the card, where the branch appears; every rejected
+  option carries a fork `+`. A path forked from the goal is added from the end of the tree
+  (`Add a path from the goal`); an add-path control never sits between the goal and the spine — a
+  hero `＋ Parallel path` pill there read as the main path's own label and was moved.
+- **The main path always renders first and without interruption.** A centred header
+  (`Main path · steps that depend on the one above`) opens the tree, then the spine. Serial only
+  when the step depends on the previous one; otherwise a parallel path.
+  - Fork groups of **1–2 paths** stay inline in a 2-slot shelf under their step (trunk through the
+    gutter, dashed frame + caption `N parallel paths · forked at this step` when 2).
+  - The goal's forks and any group **larger than 2** become sections **after the spine**: header
+    (`Parallel paths from the goal · independent of the main path` / `Parallel paths forked at
+    “<step>” · N paths`), a 2-column grid centred on the trunk, a rail bus with tap dots feeding
+    each row, a single path centred. Never lay forked columns above or between main-path cards —
+    that buried the spine under a wall of branches (the "total mess" review).
+  - A branch's wire label is hidden when it equals its first card's title (no duplicate heading).
+  - Every item placed inside `#tree` needs `position:absolute` — a header element without it
+    ignores `style.top` and renders at the top of the tree in normal flow.
+- The Challenger can flag a rejected option (amber `✦` chip, pulse when fresh); findings target
+  intent / decision / branch / option.
+- Copy uses the owner's words — no decorative adjectives or mood words the owner never used ("calm" in a goal and "all calm" as a status were both rejected). When nothing was found, say literally **"nothing new"**, never a mood word.
+- A check triggered from one item answers **in that item's panel** (inline note under Challenger + toast) — never open the plan-wide popup or results sheet for a scoped check.
+- Verify before calling it done — and **walk the owner's own path through the UI, not only the
+  API.** `node --check src/app.js && python3 build.py`, then headless Chromium at 1440: click the
+  real buttons the owner named (Draft from sessions → Scan all sessions → pick topic → Draft the
+  plan), wait for the plan to open, and look at what he sees FIRST — the top viewport — then the
+  whole tree at DPR 1 (downscaled full-page shots hide contrast problems), plus a geometry pass
+  that flags overlapping cards and an empty `window.__errs`. A valid JSON draft says nothing about
+  what the tree looks like: an early draft drew goal-forked columns above the main path and read
+  as a wall of branches. When the owner reports a plan looks wrong, read HIS plans
+  (`GET /api/plans`) and render one — his draft is the reproduction. In headless tests: set inputs
+  through the native value setter + dispatch `input` (`el.value = …` never reaches `draft`), wait
+  ~3 s after load so the seed finishes saving before acting, and load a deep link as a full page
+  (`index.html#/plan/<id>`) — changing only the hash in an open tab does not switch plans.
+
+### Draft & scan prompt rules (standing owner preferences — full text in references/prompt-rules.md)
+
+- **The owner is the point of view.** Drafts and scan topics record what the OWNER wants, decided,
+  rejected and assumes, in their own words; the assistant is context only — its suggestions count
+  only where the owner accepted or acted on them. Never put assistant process (tool runs, file
+  names, commands, code details, suggestions the owner ignored) into a plan, and never include
+  anything the owner would not understand or never said. Deduce the direction the owner is heading.
+- **Parallel by default — the model states dependencies, the code builds the tree.** Draft output
+  is ONE flat `decisions[]` list in time order; each decision carries `after`: 0 when it is
+  independent (the normal case — most choices are) or the 1-based index of the earlier decision it
+  truly depends on. Never give the model a "main path" slot: it puts everything it considers core
+  there and serialises chronological choices. The builder (`build_plan_from_ai` / `buildPlanFromAI`)
+  computes the forest — main path = deepest chain (ties → earliest root), every other root/child a
+  parallel path forked at `@goal` or at the main step it hangs from; `branches[]` is only for
+  dropped routes, closed only with the owner's real `closedReason` (no placeholder "Closed."),
+  drafts dated from the latest source session. Prompt rule: 70%+ of decisions have `after: 0`; if
+  the dependency cannot be said in one short clause, write 0. The owner reviews drafts for this:
+  a spine of five serial decisions reads as wrong. Full schema + caps: `references/prompt-rules.md`;
+  builder / layout / sync internals: `references/app-internals.md`.
+- **Plain English, no length or language settings** — the modal has neither; never ask.
+- Decisions are the owner's choices or clearly-taken positions: title 2–7 words (verb-first when
+  it is an action), `why` one plain sentence in the owner's terms, rejected options include good
+  ones seriously weighed, and a route tried and dropped is a closed branch with the owner's reason.
+- The same rules live in the server prompt (`lp_core._draft_system()`) and the browser-local
+  fallback prompt in `src/app.js` — edit both together.
 
 ## Rules
 
@@ -131,3 +236,19 @@ curl -s -X POST http://127.0.0.1:8790/api/plans/recheck -H 'Content-Type: applic
 - The Challenger stays quiet unless something could change a decision — quiet is a correct answer.
 - Never paste the DeepSeek key into chat, files or plans; the server reads it from the profile `.env`.
 - Example plans are seeds (`p-app`, `p-bots`, `p-trip`, `p-run`); real drafts get ids like `p-a1b2c3d4e5`.
+
+## Reading between the lines (what the drafter infers)
+
+- **Parallel by default.** Features, fixes and aspects of one product are siblings, not a chain: the
+  draft prompt asks for `after: 0` on 85%+ of decisions and only chains a step that truly presupposes
+  the earlier *choice*. If a plan comes back with a long main path, re-draft or fix the `forkDecisionId`
+  yourself with `save`.
+- **Abandoned routes are inferred.** When the sessions show the owner asked about an option (a host, a
+  tool, a price, a supplier) and then moved on without saying why, the drafter adds a **closed branch**
+  with `inferred: true` and a `closedReason` that is an observation with a date, e.g. *"Asked about
+  Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason
+  was given."* Never mark an owner-stated reason as inferred, and never invent a drop. Tell the owner
+  which closed paths are inferred (they show an *inferred* badge), so they can reopen or correct them.
+- **The Map is the default view** (`/#/plan/<id>`): the intent is a central disc, parallel paths are
+  spokes, dependent steps continue outward, closed paths are dashed with the reason. The Plan toggle
+  keeps the top-down reading view. `− Fit +` / ⌘-wheel zooms, drag pans.

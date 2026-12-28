@@ -450,7 +450,7 @@ CHALLENGER_SYSTEM = "\n".join([
     '- The most valuable finding names a rejected option that now looks like the better choice — point at that option and say plainly why, with what to check ("Reconsider X: ...").',
     '- "short" is the line shown on the decision card: max 60 characters, plain words, a sharp question or next check.',
     '- "text" is the full finding: max 220 characters, one sharp point with its reason.',
-    '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening.',
+    '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening. A path marked [inferred by the drafter] was never explicitly dropped by the owner: it is the gentlest kind of reopening — say the owner never gave a reason.',
     '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3, b1 or d2.o1 inside "text" or "short".',
     '- If a finding depends on an outside fact (a price, a limit, a rule), phrase it as something to check, not as a fact.',
     '- Never give generic advice, praise, summaries or questions already answered in the plan.',
@@ -469,7 +469,9 @@ def _draft_system():
         'A decision is a choice the owner made or a position they clearly took. Title it 2 to 7 words, concrete, starting with a verb when it is an action — e.g. "Use WhatsApp, not Telegram".',
         'Context that is not a decision (facts learned, prices, steps the assistant did alone, tool tips) belongs in the "detail" of the decision it informed — or is left out.',
         'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, and give each one "after" — 0 when it does not depend on an earlier choice (the normal case: most choices are independent and run in parallel), or the 1-based number of the earlier decision in your list that it truly depends on.',
-        'A real dependency means the later choice could not have been made, or makes no sense, without the earlier one — e.g. "Publish on GitHub Pages" after "Start with one self-contained HTML file". Merely being later in time, on the same topic, or part of the same project is NOT a dependency: write 0. If you cannot state the dependency in one short clause, write 0. Typically 70% or more of decisions have "after": 0; chains of 2 are fine; chains of 3+ are rare.',
+        'A real dependency means the later choice could not have been made, or makes no sense, without the earlier CHOICE — not merely without the product existing. Two features, fixes, or aspects of the same product are SIBLINGS (both "after": 0, or both forked at the step where that work started), NEVER a chain: "Save progress locally", "Add a searchable index" and "Add an issue-reporting link" are parallel, not a sequence. Merely being later in time, on the same topic, or part of the same project is NOT a dependency: write 0. If you cannot state the dependency in one short clause, write 0. Self-check: could this decision have been made even if the earlier decision had gone the other way? If yes → write 0. Typically 85% or more of decisions have "after": 0; chains of 2 are fine; a chain of 3+ needs a real reason.',
+        'READ FOR WHAT WAS NEVER SAID — abandoned routes. Before writing the JSON, scan the transcript for an option the owner looked into or asked about (a host, a tool, a supplier, a price, a route) that then disappears without any stated reason while the owner moves on with something else. Ask: did they leave a question hanging and never return to it? Did work continue on a different route? Add such a route as a branch with status "closed", "inferred": true, the observed drop as closedReason (date it when you can), and 1 to 2 decisions describing the route.',
+        'Worked example: the owner asks "Cloudflare or GitHub Pages? What does Cloudflare Pages cost?", then says "OK, let me put it on GitHub Pages today" and never mentions Cloudflare again. Then branches must include: {"name": "Host on Cloudflare Pages", "forkAfter": 0, "status": "closed", "inferred": true, "closedReason": "Asked about Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason was given.", "decisions": [{"title": "Host on Cloudflare Pages", "why": "Asked what Cloudflare Pages would cost"}]}. Never mark an owner-stated reason as inferred, and never invent a drop.',
         'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a route. Cover every real choice the owner made; there is NO cap on the count — 3, 12 or 20 are all fine. Do not pad with trivia and do not merge two distinct choices.',
         'Shape of the JSON:',
         '- "title": plan name, max 6 words, as the owner would say it.',
@@ -485,8 +487,10 @@ def _draft_system():
         '- "branches": 0 to 6 ALTERNATIVE routes the owner tried or seriously weighed and DROPPED (not independent decisions — those are in "decisions"). Each:',
         '    "name": max 40 characters, the owner\'s words for the route.',
         '    "forkAfter": the 1-based number of the decision in "decisions" where the route splits off.',
-        '    "status": "closed" (include "closedReason": the owner\'s reason, max 140 characters; if you do not have the owner\'s real reason, do not mark it closed — use "open" or leave the route out).',
+        '    "status": "closed" (include "closedReason", max 170 characters: the owner\'s reason in their own words; OR — only for an abandoned route you deduced yourself — a plain observation of what happened and when, e.g. "Asked about X on 14 Nov, then dropped it; work moved to Y. No reason was given.").',
+        '    "inferred": true ONLY when you deduced the drop yourself and the owner never stated a reason; false (or omit) when the owner said why.',
         '    "decisions": 1 to 3 decisions of the dropped route, same shape as above without "after".',
+        'READ BETWEEN THE LINES — ABANDONED ROUTES. Owners rarely say "I gave up on X". Look for a thread the owner asked about, tried or leaned toward and then never came back to: they asked which framework, price, supplier or route, then the work continued on something else; an option stops appearing; a question stays unanswered while another route is pursued. When the sessions show that clearly, add it as a closed branch with "inferred": true, the observed drop (with the date if you have it) as the closedReason, and the route\'s decision(s) in "decisions". If the owner DID state a reason, "inferred" must be false. Never invent a drop — only when the sessions visibly show it.',
         'Leave "branches" empty when the owner dropped no route.',
         'If the sessions hold no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.',
@@ -570,6 +574,8 @@ def plan_for_ai(p, focus=None):
             head += ". Closed because: " + (b.get("closedReason") or "-")
             if b.get("closedAt"):
                 head += " (closed " + _fmt_date(b["closedAt"]) + ")"
+            if b.get("inferred"):
+                head += " [inferred by the drafter — the owner never stated this reason]"
         lines.append(head)
         for i, d in enumerate(b.get("decisions") or []):
             k = f"{bk}.{i + 1}"
@@ -670,7 +676,7 @@ def _focused_plan_text(p, focus):
         bk = "b" + str(bi + 1)
         km[bk] = {"type": "branch", "id": b["id"]}
         body.append(f'PATH [{bk}] "{b.get("name", "")}" — status: {b.get("status")}'
-                    + ('. Closed because: ' + (b.get("closedReason") or "-") if b.get("status") == "closed" else ""))
+                    + ('. Closed because: ' + (b.get("closedReason") or "-") + (' [inferred by the drafter — not stated by the owner]' if b.get("inferred") else "") if b.get("status") == "closed" else ""))
         for i, d in enumerate(b.get("decisions") or []):
             body.extend(dec_lines(f"{bk}.{i + 1}", d, "  "))
         focus_line = ('FOCUS — challenge ONLY this parallel path and its decisions. Every finding must target one of: '
@@ -951,7 +957,7 @@ def build_plan_from_ai(o, date=None):
             "id": uid("b"), "name": clean(decs[0].get("title"), 44) or "Another path",
             "forkDecisionId": fork_id, "status": "active",
             "closedReason": None, "closedAt": None, "reopenedAt": None,
-            "forkedFromOption": None, "decisions": decs,
+            "forkedFromOption": None, "inferred": False, "decisions": decs,
         })
     for raw in (o.get("branches") or [])[:8]:
         if not isinstance(raw, dict):
@@ -972,7 +978,7 @@ def build_plan_from_ai(o, date=None):
             "forkDecisionId": fork_id, "status": "closed" if closed else "active",
             "closedReason": reason if closed else None,
             "closedAt": date_iso if closed else None, "reopenedAt": None,
-            "forkedFromOption": None, "decisions": decs,
+            "forkedFromOption": None, "inferred": bool(closed and raw.get("inferred")), "decisions": decs,
         })
     branch_list = branch_list[:14]
     limits = []

@@ -11,6 +11,11 @@ Living Plans keeps a goal as a small spec — the **goal** and its **limits** �
 were rejected (*Instead of*). Full reasoning — assumptions, ignored options with reasons, findings —
 is one click away.
 
+**Two views, same plan.** **Map** (the default) puts the goal in a central circle with every path
+radiating out: parallel decisions are spokes around the intent, a dependent step continues straight
+out from the one before it, and a closed path is grey and dashed, ending with the reason it stopped.
+**Plan** is the top-down reading view. Zoom with `− Fit +` (or ⌘/ctrl-wheel), drag to pan.
+
 **Serial only when it depends.** Steps down a path are the dependent ones. Anything that does not
 depend on the step above is a **parallel path**, forked at the step where it splits off: press the
 round **+** on the bottom edge of a card (or **Parallel path** at the goal), and the new path hangs
@@ -26,8 +31,11 @@ explains why. It stays quiet unless something could change a choice.
 
 ## What you can do
 
-- **Read fast:** date + choice + one-line why + *Instead of* chips; an amber Challenger strip only
-  when there is something worth saying; closed paths are simply gray.
+- **See the shape first:** the **Map** shows the whole plan at a glance — the goal in the middle,
+  parallel choices around it. Hover a card for its why; click any card (or the disc) for the full
+  reasoning in the side panel.
+- **Read fast in Plan view:** date + choice + one-line why + *Instead of* chips; an amber Challenger
+  strip only when there is something worth saying; closed paths are simply gray.
 - **Branch in one click:** the `+` at the bottom of a card starts a parallel path from that step;
   **every rejected option has its own `+`** (on the chip and in the inspector's *Instead of* row)
   that opens a new path pre-filled with that option. **Add a dependent step** at the end of a path
@@ -40,7 +48,9 @@ explains why. It stays quiet unless something could change a choice.
   Hermes session with high reasoning and suggests the topics worth a plan, even when a topic is
   scattered across several sessions (or lives in one long session). Each topic shows its evidence:
   sessions, messages, time span, and a few tentative decisions inside. Pick one and draft — one plan
-  merges all its sessions. You can also pick sessions yourself, or paste text.
+  merges all its sessions. **It also reads between the lines:** if you asked about an option and then
+  dropped it without saying why, it comes back as a closed path marked *inferred*, with what was
+  observed and when — easy to reopen or correct. You can also pick sessions yourself, or paste text.
 - Search plans, export / import JSON, restore the example plans.
 
 ![Deep scan topics](docs/topics.png)
@@ -100,7 +110,7 @@ API the web app uses — no copy-paste.
 | Path | What |
 |---|---|
 | `index.html` | built single-file app (fonts, CSS, JS inlined) |
-| `src/app.js` | state, shelf tree layout, editors, sync, prompts |
+| `src/app.js` | state, Plan tree + Map radial layout, editors, sync, prompts |
 | `src/styles.css` | all styling |
 | `src/template.html` | page shell |
 | `build.py` | rebuild `index.html`: `python3 build.py` |
@@ -119,10 +129,14 @@ API the web app uses — no copy-paste.
   there are no Language or Length settings. The draft prompt is **owner-centric**: it records what you
   decided or rejected in your own words, and ignores the assistant's process unless you adopted it.
 - **Drafts come out parallel, not chained.** The drafter lists every decision with its dependency
-  (`after: 0` = independent — the usual case); the app builds the tree: the main path is the one real
-  chain, everything independent becomes a parallel path forked from the goal (or from the step it
-  hangs from), shown in framed sections after the spine — `Main path`, then `Parallel paths from the
-  goal`, then `Parallel paths forked at "…"`.
+  (`after: 0` = independent — the usual case). Features or aspects of one product are siblings, not a
+  chain. The app builds the tree: the main path is the one real chain, everything independent becomes
+  a parallel path forked from the goal (or from the step it hangs from) — spokes around the intent on
+  the Map, framed sections after the spine on the Plan.
+- **Abandoned paths are inferred, not invented.** A route you looked into and then silently dropped
+  becomes a closed branch with `inferred: true` and a reason that states the observation and its date
+  ("Asked about Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day…"). It carries an
+  *inferred* badge in the app and the Challenger knows the reason was never stated.
 - A Challenger pass returns **0 to 2 findings**. "Nothing new" is a normal, quiet answer.
 - Findings carry `targetType`: `intent`, `decision`, `branch` or `option` (with a 0-based
   `optionIndex` on the decision).
