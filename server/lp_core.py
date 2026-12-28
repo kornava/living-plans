@@ -126,20 +126,60 @@ def has_key() -> bool:
     return bool(_env_value("DEEPSEEK_API_KEY"))
 
 
+def _try_json(text):
+    try:
+        return json.loads(text)
+    except Exception:
+        pass
+    try:
+        return json.loads(text, strict=False)  # raw newlines / tabs inside strings
+    except Exception:
+        pass
+    fixed = re.sub(r",\s*([}\]])", r"\1", text)  # trailing commas
+    try:
+        return json.loads(fixed, strict=False)
+    except Exception:
+        return None
+
+
 def parse_json_loose(text):
     t = (text or "").strip()
     t = re.sub(r"^```(?:json)?\s*", "", t, flags=re.I)
     t = re.sub(r"```\s*$", "", t).strip()
-    try:
-        return json.loads(t)
-    except Exception:
-        pass
-    i, j = t.find("{"), t.rfind("}")
-    if i >= 0 and j > i:
-        try:
-            return json.loads(t[i:j + 1])
-        except Exception:
-            pass
+    out = _try_json(t)
+    if out is not None:
+        return out
+    i = t.find("{")
+    if i >= 0:
+        depth, in_str, esc, start = 0, False, False, -1
+        for k in range(i, len(t)):
+            ch = t[k]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    if depth == 0:
+                        start = k
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0 and start >= 0:
+                        out = _try_json(t[start:k + 1])
+                        if out is not None:
+                            return out
+                        start = -1
+        j = t.rfind("}")
+        if j > i:
+            out = _try_json(t[i:j + 1])
+            if out is not None:
+                return out
     raise ValueError("The answer was not valid JSON.")
 
 
@@ -147,6 +187,28 @@ def deepseek(messages, json_mode=True, temperature=0.3, max_tokens=1500, timeout
     key = _env_value("DEEPSEEK_API_KEY")
     if not key:
         raise RuntimeError("No DeepSeek key on the server.")
+
+    def _post(b):
+        req = urllib.request.Request(
+            DEEPSEEK_BASE + "/chat/completions",
+            data=json.dumps(b).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            msg = "DeepSeek error " + str(e.code)
+            try:
+                err = json.loads(e.read().decode("utf-8", "replace"))
+                msg = (err.get("error") or {}).get("message") or msg
+            except Exception:
+                pass
+            raise RuntimeError(msg[:160])
+        except Exception as e:
+            raise RuntimeError("Could not reach DeepSeek: " + str(e)[:120])
+
     body = {
         "model": model or DEFAULT_MODEL,
         "messages": messages,
@@ -161,29 +223,23 @@ def deepseek(messages, json_mode=True, temperature=0.3, max_tokens=1500, timeout
         body["reasoning_effort"] = "high"
     else:
         body["thinking"] = {"type": "disabled"}
-    req = urllib.request.Request(
-        DEEPSEEK_BASE + "/chat/completions",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read().decode("utf-8", "replace"))
-    except urllib.error.HTTPError as e:
-        msg = "DeepSeek error " + str(e.code)
-        try:
-            err = json.loads(e.read().decode("utf-8", "replace"))
-            msg = (err.get("error") or {}).get("message") or msg
-        except Exception:
-            pass
-        raise RuntimeError(msg[:160])
-    except Exception as e:
-        raise RuntimeError("Could not reach DeepSeek: " + str(e)[:120])
+    data = _post(body)
     content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     if not json_mode:
         return content
-    return parse_json_loose(content)
+    try:
+        return parse_json_loose(content)
+    except Exception:
+        # Deep thinking occasionally returns malformed or cut JSON. One clean retry without it is reliable.
+        b2 = dict(body)
+        b2["thinking"] = {"type": "disabled"}
+        b2.pop("reasoning_effort", None)
+        data2 = _post(b2)
+        content2 = ((data2.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        try:
+            return parse_json_loose(content2)
+        except Exception:
+            raise ValueError("The answer was not valid JSON.")
 
 
 def test_key() -> dict:
@@ -404,26 +460,30 @@ CHALLENGER_SYSTEM = "\n".join([
 ])
 
 
-def _draft_system(language, length):
+def _draft_system():
     return "\n".join([
-        'You turn Hermes session transcripts into a "Living Plan": one goal plus a tree of choices.',
-        'Write in plain, everyday ' + (language or "English") + '. No jargon, no filler, no hype.',
-        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a path. Every real choice in the sessions should appear once, in time order. Never invent facts; leave out anything unclear.',
+        'You turn Hermes session transcripts into a "Living Plan": one goal plus a tree of the owner\'s choices.',
+        'Write in English, in plain everyday words the owner will still recognise a month from now.',
+        'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects, assumes and leans toward — in their own terms. The assistant is only context: use its suggestions ONLY where the owner accepted them, answered them, or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands, code details, prompts or process notes into the plan unless the owner explicitly adopted them.',
+        'Put yourself in the owner\'s place: opening this plan later, they should nod at every line — nothing in it should be something they do not understand or never said. Deduce the direction they are heading: where they lean, what they quietly ruled out, what they keep coming back to.',
+        'A decision is a choice the owner made or a position they clearly took. Title it 2 to 7 words, concrete, starting with a verb when it is an action — e.g. "Use WhatsApp, not Telegram".',
+        'Context that is not a decision (facts learned, prices, steps the assistant did alone, tool tips) belongs in the "detail" of the decision it informed — or is left out.',
+        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a path. Cover every real choice the owner made, in time order; there is NO cap on the count — 3, 12 or 20 are all fine, as many as the sessions truly hold. Do not pad with trivia and do not merge two distinct choices.',
         'Shape of the JSON:',
-        '- "title": plan name, max 6 words. Example: "Build the Living Plans app".',
-        '- "goal": one sentence, the outcome the person wants. Max 160 characters.',
-        '- "limits": 0 to 4 hard limits only (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
-        '- "decisions": the main path, in time order. ' + ('Target 6 to 9 decisions.' if length == "detailed" else 'Keep it short: 3 to 5 decisions.') + ' Each decision is an object:',
-        '    "title": 2 to 6 words starting with a verb, max 60 characters. Example: "Use WhatsApp, not Telegram".',
-        '    "why": ONE plain sentence, max 90 characters, ideally a short single line. The real reason.',
-        '    "detail": optional 1 or 2 sentences, max 320 characters, extra context for the inspector.',
-        '    "assumptions": 0 to 3 short strings, max 90 characters each.',
-        '    "notChosen": 0 to 3 options rejected at this step, with why they were rejected: {"text": max 50 chars, "why": max 80 chars}. Include good options that were seriously weighed, not only bad ones.',
-        '- "branches": 0 to 3 alternative paths. If a session describes a route that was tried and stopped, or a parallel route considered, put it here: status "closed" with the reason, or "open". Each is an object:',
-        '    "name": max 40 characters. "forkAfter": the 1-based number of the main decision it forks from.',
-        '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters.',
+        '- "title": plan name, max 6 words, as the owner would say it. Example: "Build the Living Plans app".',
+        '- "goal": one sentence from the owner\'s point of view — the outcome they want. Max 160 characters.',
+        '- "limits": 0 to 5 hard limits the owner stated or clearly showed (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
+        '- "decisions": the main path, in time order. Each:',
+        '    "title": 2 to 7 words, max 60 characters.',
+        '    "why": ONE plain sentence in the owner\'s terms, max 90 characters, ideally a single line. The real reason they chose it.',
+        '    "detail": optional 1 or 2 sentences, max 320 characters — only what helps the owner remember why.',
+        '    "assumptions": 0 to 4 short things the choice rests on, max 90 characters each.',
+        '    "notChosen": 0 to 4 options that were on the table and rejected, especially good ones the owner seriously weighed: {"text": max 50 chars, "why": max 80 chars, in the owner\'s terms}.',
+        '- "branches": 0 to 4 alternative paths. A route the owner tried and dropped goes here as closed with their reason; a route they are exploring beside the main one is open. Each:',
+        '    "name": max 40 characters (the owner\'s words). "forkAfter": the 1-based number of the main decision it forks from.',
+        '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters, the owner\'s reason.',
         '    "decisions": 1 to 3 decisions, same shape as above.',
-        'If the sessions have no clear choice, still return the best goal and at least one decision.',
+        'If the sessions hold no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.',
     ])
 
@@ -690,12 +750,12 @@ def _mk_decision(raw):
     if not title:
         return None
     ass = []
-    for x in (raw.get("assumptions") or [])[:3]:
+    for x in (raw.get("assumptions") or [])[:4]:
         t = clean(x if isinstance(x, str) else (x or {}).get("text"), 120)
         if t:
             ass.append({"id": uid("a"), "text": t, "checkedAt": None, "recheckBy": None})
     nc = []
-    for x in (raw.get("notChosen") or [])[:3]:
+    for x in (raw.get("notChosen") or [])[:4]:
         if isinstance(x, str):
             nc.append({"text": clean(x, 60), "why": ""})
         elif isinstance(x, dict):
@@ -703,18 +763,18 @@ def _mk_decision(raw):
     nc = [n for n in nc if n["text"]]
     return {
         "id": uid("d"), "title": title, "date": now_iso(),
-        "why": clean(raw.get("why"), 160), "detail": clean(raw.get("detail"), 400),
+        "why": clean(raw.get("why"), 180), "detail": clean(raw.get("detail"), 500),
         "assumptions": ass, "notChosen": nc,
     }
 
 
 def build_plan_from_ai(o):
     o = o if isinstance(o, dict) else {}
-    main_decs = [d for d in (_mk_decision(x) for x in (o.get("decisions") or [])[:9]) if d]
+    main_decs = [d for d in (_mk_decision(x) for x in (o.get("decisions") or [])[:20]) if d]
     if not main_decs:
         raise ValueError("The sessions did not contain a clear plan.")
     branch_list = []
-    for raw in (o.get("branches") or [])[:3]:
+    for raw in (o.get("branches") or [])[:4]:
         if not isinstance(raw, dict):
             continue
         try:
@@ -722,7 +782,7 @@ def build_plan_from_ai(o):
         except Exception:
             fork_after = 1
         fork_after = min(max(fork_after, 1), len(main_decs))
-        decs = [d for d in (_mk_decision(x) for x in (raw.get("decisions") or [])[:3]) if d]
+        decs = [d for d in (_mk_decision(x) for x in (raw.get("decisions") or [])[:4]) if d]
         if not decs:
             continue
         closed = raw.get("status") == "closed"
@@ -735,7 +795,7 @@ def build_plan_from_ai(o):
             "decisions": decs,
         })
     limits = []
-    for x in (o.get("limits") or [])[:4]:
+    for x in (o.get("limits") or [])[:5]:
         t = clean(x if isinstance(x, str) else (x or {}).get("text"), 70)
         if t:
             limits.append({"id": uid("l"), "text": t})
@@ -754,13 +814,12 @@ def draft_from_text(text, language="English", length="short", title_hint=None):
     text = (text or "").strip()
     if len(text) < 40:
         raise ValueError("Paste a session or add a file first.")
-    usr = (f"Length: {length}. Language: {language}.\n"
-           + (f"Plan title hint: {title_hint}\n" if title_hint else "")
+    usr = ((f"Plan title hint: {title_hint}\n" if title_hint else "")
            + "Extract the Living Plan from these session(s):\n<<<SESSION\n" + _trim(text, 150000) + "\nSESSION>>>")
     out = deepseek([
-        {"role": "system", "content": _draft_system(language, length)},
+        {"role": "system", "content": _draft_system()},
         {"role": "user", "content": usr},
-    ], json_mode=True, temperature=0.4, max_tokens=3200, timeout=150)
+    ], json_mode=True, temperature=0.4, max_tokens=6000, timeout=180)
     plan = build_plan_from_ai(out)
     upsert_plan(plan)
     return plan
@@ -787,13 +846,13 @@ def draft_from_sessions(session_ids, language="English", length="short"):
         used += 1
     if not blocks:
         raise ValueError("Those sessions could not be read.")
-    usr = (f"Length: {length}. Language: {language}. Sessions: {used}.\n"
+    usr = (f"Sessions: {used}.\n"
            "Extract ONE Living Plan from these sessions — merge them, merge repeated decisions.\n\n"
            + "\n\n".join(blocks))
     out = deepseek([
-        {"role": "system", "content": _draft_system(language, length)},
+        {"role": "system", "content": _draft_system()},
         {"role": "user", "content": usr},
-    ], json_mode=True, temperature=0.4, max_tokens=3200, timeout=150)
+    ], json_mode=True, temperature=0.4, max_tokens=6000, timeout=180)
     plan = build_plan_from_ai(out)
     upsert_plan(plan)
     return plan
@@ -862,7 +921,7 @@ SCAN_SYSTEM = "\n".join([
     '- Skip pure Q&A, one-off errands, debugging-only sessions, short status checks.',
     '- Each topic: {"title": max 6 words, "why": ONE sentence max 140 characters (what goal/choices and why it is worth a plan), "sessions": ["exact id", ...], "confidence": "high"|"medium"|"low", "decisions_hint": ["2 to 4 short tentative decisions"]}.',
     '- Use only ids from the catalog. Never invent an id. A topic may contain one long session or many short ones.',
-    '- "why" and "decisions_hint" are written in the owner\'s language (English unless the sessions are clearly French).',
+    '- Write "why" and "decisions_hint" in English, in plain words from the owner\'s point of view — what THEY want or weighed, never what the assistant did, suggested or which tools/files it used.',
     'Reply with JSON only: {"topics":[{"title":"...","why":"...","sessions":["..."],"confidence":"...","decisions_hint":["..."]}]}',
 ])
 
@@ -944,7 +1003,7 @@ def scan_sessions(refresh=False, query=""):
         out = deepseek([
             {"role": "system", "content": SCAN_SYSTEM},
             {"role": "user", "content": usr},
-        ], json_mode=True, temperature=0.3, max_tokens=4000, timeout=300, thinking=True)
+        ], json_mode=True, temperature=0.3, max_tokens=6000, timeout=300, thinking=True)
     except Exception as e:
         base["error"] = str(e)[:200]
         return base

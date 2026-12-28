@@ -3141,7 +3141,7 @@ async function draftFromSessions(){
   if(!ids.length){ st.error = 'Pick a group or choose at least one session.'; renderModal(); return; }
   st.error = ''; setSessionBusy(true);
   try{
-    const res = await apiCall('/api/ai/draft', { sessionIds: ids, language: st.lang || 'English', length: st.length || 'short' }, { timeout: 200000 });
+    const res = await apiCall('/api/ai/draft', { sessionIds: ids }, { timeout: 260000 });
     adoptNewPlan(res.plan);
   }catch(err){
     setSessionBusy(false);
@@ -3158,34 +3158,27 @@ async function draftFromSession(){
   try{
     let np;
     if(NET.ok){
-      const res = await apiCall('/api/ai/draft-text', { text: raw, language: st.lang || 'English', length: st.length || 'short' }, { timeout: 200000 });
+      const res = await apiCall('/api/ai/draft-text', { text: raw }, { timeout: 260000 });
       np = res.plan;
     } else {
       const compact = compactSessionText(raw);
       const trimmed = trimSession(compact, SESSION_MAX);
       const sys = [
-        'You turn raw session transcripts into a "Living Plan": one goal plus a tree of choices.',
-        'Write in plain, everyday ' + (st.lang || 'English') + '. No jargon, no filler, no hype.',
-        'Extract only choices that are really in the transcript; never invent facts. Leave out anything unclear.',
+        'You turn raw session transcripts into a "Living Plan": one goal plus a tree of the owner\'s choices.',
+        'Write in English, in plain everyday words the owner will still recognise a month from now.',
+        'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects and assumes — in their own terms. The assistant is only context: keep its suggestions only where the owner accepted or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands or code details into the plan unless the owner adopted them.',
+        'Put yourself in the owner\'s place: a month later they should nod at every line — nothing they would not understand or never said. Deduce where they are heading.',
         'Shape of the JSON:',
-        '- "title": plan name, max 6 words. Example: "AI bots for small businesses".',
-        '- "goal": one sentence, the outcome the person wants. Max 160 characters.',
-        '- "limits": 0 to 4 hard limits only (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
-        '- "decisions": the main path, in time order. ' + (st.length === 'detailed' ? 'Target 6 to 9 decisions.' : 'Keep it short: 3 to 5 decisions.') + ' Each decision is an object:',
-        '    "title": 2 to 6 words starting with a verb, max 60 characters. Example: "Use WhatsApp, not Telegram".',
-        '    "why": ONE plain sentence, max 90 characters, ideally a short single line. The real reason.',
-        '    "detail": optional 1 or 2 sentences, max 320 characters, extra context for the inspector.',
-        '    "assumptions": 0 to 3 short strings, max 90 characters each.',
-        '    "notChosen": 0 to 3 one-off options rejected at this step: {"text": max 50 chars, "why": max 80 chars}.',
-        '- "branches": 0 to 3 alternative paths. If the transcript describes a route that was tried and stopped, or a parallel route they considered, put it here: status "closed" with the reason, or "open". Each is an object:',
-        '    "name": max 40 characters. "forkAfter": the 1-based number of the main decision it forks from.',
-        '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters.',
-        '    "decisions": 1 to 3 decisions, same shape as above.',
-        'If the transcript has no clear choice, still return the best goal and at least one decision.',
+        '- "title": plan name, max 6 words, as the owner would say it.',
+        '- "goal": one sentence from the owner\'s point of view. Max 160 characters.',
+        '- "limits": 0 to 5 hard limits the owner stated or clearly showed. Never turn a decision into a limit.',
+        '- "decisions": the main path, in time order. As many as the sessions truly hold (3, 12, 20 — no cap; do not pad). Each: "title" (2–7 words, verb-first when an action, max 60 chars), "why" (one plain sentence in the owner\'s terms, max 90 chars), "detail" (optional 1–2 sentences, max 320 chars), "assumptions" (0–4 short strings), "notChosen" (0–4 rejected options {"text": max 50, "why": max 80}, including good options seriously weighed).',
+        '- "branches": 0 to 4 alternative paths. A route the owner tried and dropped → status "closed" with their reason; a parallel route → "open". Each: "name" (max 40), "forkAfter" (1-based main decision), "status", "closedReason" (when closed), "decisions" (1–3, same shape).',
+        'If the transcript has no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.'
       ].join('\n');
-      const usr = 'Length: ' + (st.length || 'short') + '. Language: ' + (st.lang || 'English') + '.\nExtract the Living Plan from these session(s):\n<<<SESSION\n' + trimmed + '\nSESSION>>>';
-      const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], { json: true, temperature: 0.4, max_tokens: 3200, timeout: 150000 });
+      const usr = 'Extract the Living Plan from these session(s):\n<<<SESSION\n' + trimmed + '\nSESSION>>>';
+      const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], { json: true, temperature: 0.4, max_tokens: 6000, timeout: 180000 });
       np = buildPlanFromAI(out);
     }
     adoptNewPlan(np);
@@ -3262,10 +3255,6 @@ function sessionModalHTML(st){
     }
     body = '<div class="scan-wrap">' + scanHTML + scanErr + '</div>' +
       '<div class="manual-wrap">' + man + '</div>' +
-      '<div class="two-col">' +
-        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
-        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
-      '</div>' +
       '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>';
   } else {
     const noKey = !server && !S.settings.apiKey;
@@ -3273,10 +3262,6 @@ function sessionModalHTML(st){
     body = (noKey ? '<div class="notice"><span>Add a DeepSeek key first — it takes a few seconds.</span><button class="linkbtn" data-act="openSettingsFromSession">Open settings</button></div>' : '') +
       '<div class="field"><label>Session text</label><textarea class="input mono" id="sessionText" data-mf="text" rows="9" placeholder="Paste a session here — or add a file below.">' + esc(st.text) + '</textarea>' +
         '<div class="file-row"><button class="btn sm" data-act="pickSessionFiles">Add files…</button><span class="hintline" id="sessionFilesLabel">' + esc(filesLabel) + '</span></div>' +
-      '</div>' +
-      '<div class="two-col">' +
-        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
-        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
       '</div>' +
       '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>';
   }
@@ -3301,20 +3286,20 @@ function buildPlanFromAI(o){
     raw = (raw && typeof raw === 'object') ? raw : {};
     const title = clean(raw.title, 70);
     if(!title) return null;
-    const ass = (Array.isArray(raw.assumptions) ? raw.assumptions : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 3).map(t => ({ id: uid('a'), text: t, checkedAt: null, recheckBy: null }));
+    const ass = (Array.isArray(raw.assumptions) ? raw.assumptions : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 120)).filter(Boolean).slice(0, 4).map(t => ({ id: uid('a'), text: t, checkedAt: null, recheckBy: null }));
     const nc = (Array.isArray(raw.notChosen) ? raw.notChosen : []).map(x => {
       if(typeof x === 'string') return { text: clean(x, 60), why: '' };
       return { text: clean(x && x.text, 60), why: clean(x && x.why, 90) };
-    }).filter(n => n.text).slice(0, 3);
-    return { id: uid('d'), title: title, date: nowISO(), why: clean(raw.why, 160), detail: clean(raw.detail, 400), assumptions: ass, notChosen: nc };
+    }).filter(n => n.text).slice(0, 4);
+    return { id: uid('d'), title: title, date: nowISO(), why: clean(raw.why, 180), detail: clean(raw.detail, 500), assumptions: ass, notChosen: nc };
   };
-  const mainDecs = (Array.isArray(o.decisions) ? o.decisions : []).map(mk).filter(Boolean).slice(0, 9);
+  const mainDecs = (Array.isArray(o.decisions) ? o.decisions : []).map(mk).filter(Boolean).slice(0, 20);
   if(!mainDecs.length) throw new Error('The session did not contain a clear plan. Try a longer session.');
-  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 3).map(raw => {
+  const branchList = (Array.isArray(o.branches) ? o.branches : []).slice(0, 4).map(raw => {
     raw = (raw && typeof raw === 'object') ? raw : {};
     const name = clean(raw.name, 48) || 'Another path';
     const forkAfter = Math.min(Math.max(parseInt(raw.forkAfter, 10) || 1, 1), mainDecs.length);
-    const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 3);
+    const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 4);
     if(!decs.length) return null;
     const closed = raw.status === 'closed';
     return {
@@ -3323,7 +3308,7 @@ function buildPlanFromAI(o){
       closedAt: closed ? nowISO() : null, reopenedAt: null, decisions: decs
     };
   }).filter(Boolean);
-  const limits = (Array.isArray(o.limits) ? o.limits : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 70)).filter(Boolean).slice(0, 4).map(t => ({ id: uid('l'), text: t }));
+  const limits = (Array.isArray(o.limits) ? o.limits : []).map(x => clean(typeof x === 'string' ? x : (x && x.text), 70)).filter(Boolean).slice(0, 5).map(t => ({ id: uid('l'), text: t }));
   return {
     id: uid('p'), title: clean(o.title, 70) || 'Plan from a session',
     intent: { need: clean(o.goal, 320) || 'Not written yet — edit the goal.', limits: limits, createdAt: nowISO(), updatedAt: nowISO(), recheckBy: null },
