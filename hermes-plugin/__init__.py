@@ -110,6 +110,10 @@ def living_plans(args, **kwargs):
             r = _call("POST", "/api/sessions/list", {"query": args.get("query") or "", "limit": int(args.get("limit") or 40)})
             return json.dumps({"sessions": r.get("sessions") or [], "error": r.get("error")})
 
+        if action == "scan":
+            r = _call("POST", "/api/sessions/scan", {"refresh": bool(args.get("refresh")), "query": args.get("query") or ""}, timeout=330)
+            return json.dumps({"topics": r.get("topics") or [], "scannedAt": r.get("scannedAt"), "sessionCount": r.get("sessionCount"), "cached": r.get("cached"), "error": r.get("error")})
+
         if action == "candidates":
             r = _call("POST", "/api/sessions/candidates", {"query": args.get("query") or "", "refresh": bool(args.get("refresh")), "model": args.get("model")}, timeout=90)
             return json.dumps({"clusters": r.get("clusters") or [], "error": r.get("error")})
@@ -142,7 +146,7 @@ def living_plans(args, **kwargs):
         if action == "url":
             return json.dumps({"url": PUBLIC_URL + ("/#/plan/" + pid if pid else ""), "app": PUBLIC_URL})
 
-        return json.dumps({"error": "unknown action '%s'. Use one of: health, list, get, save, delete, recheck, sessions, candidates, draft, url" % action})
+        return json.dumps({"error": "unknown action '%s'. Use one of: health, list, get, save, delete, recheck, sessions, scan, candidates, draft, url" % action})
     except Exception as e:  # never raise from a tool handler
         return json.dumps({"error": "living_plans failed: %s" % str(e)[:200]})
 
@@ -153,13 +157,13 @@ SCHEMA = {
         "Living Plans — the owner's living decision plans (a goal, its limits, a tree of choices, rejected options and a Challenger). "
         "Use it to: list plans (action=list); read one plan (action=get); save an edited plan (action=save); delete (action=delete); "
         "run the DeepSeek Challenger on one plan or all (action=recheck); list the owner's Hermes sessions (action=sessions); "
-        "find which sessions, grouped by goal, are worth turning into a plan (action=candidates); draft a plan from one or several "
+        "deep-scan ALL sessions at high reasoning for topics worth a plan, across sessions (action=scan — first choice); quick clusters (action=candidates); draft a plan from one or several "
         "sessions (action=draft — merges them and saves a new plan); get the app/preview URL (action=url)."
     ),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["health", "list", "get", "save", "delete", "recheck", "sessions", "candidates", "draft", "url"],
+            "action": {"type": "string", "enum": ["health", "list", "get", "save", "delete", "recheck", "sessions", "scan", "candidates", "draft", "url"],
                        "description": "What to do."},
             "plan_id": {"type": "string", "description": "Plan id for get / save / delete / recheck / url."},
             "plan": {"type": "object", "description": "Full plan object for action=save (keep the shape returned by get; edit fields and send it back unchanged otherwise)."},

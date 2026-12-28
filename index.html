@@ -574,6 +574,87 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .sk{height:54px;border-radius:12px;background:linear-gradient(90deg,var(--paper-2) 0%,#F3EEE4 50%,var(--paper-2) 100%);background-size:200% 100%;animation:sk 1.4s linear infinite}
 @keyframes sk{to{background-position:-200% 0}}
 
+/* ── v4: parallel shelves, wire labels, forkable Instead-of, deep scan ── */
+.bhead{display:flex;align-items:center;justify-content:center;gap:5px;height:24px;padding:0;background:var(--paper);cursor:pointer;user-select:none;outline:none;z-index:2}
+.bhead::before{display:none}
+.bhead .bico{display:inline-flex;color:var(--accent);flex:0 0 auto}
+.bhead .bico svg{width:12px;height:12px;flex:0 0 12px}
+.bhead .nm{font:italic 500 14px var(--serif);color:var(--accent-ink);line-height:1.2;max-width:calc(100% - 46px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 7px;border-radius:6px;border:1px solid transparent}
+.bhead:hover .nm,.bhead.selected .nm{background:var(--card);border-color:var(--line-2);color:var(--ink)}
+.bhead.closed .bico{color:#A99E8B}
+.bhead.closed .nm{color:#8C806D}
+.bhead .fdot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px rgba(176,111,31,.15)}
+.node-add{position:absolute;right:16px;bottom:-13px;margin:0;width:25px;height:25px;flex:none;z-index:3;box-shadow:0 2px 6px rgba(35,27,16,.12)}
+.node-add svg{width:12px;height:12px}
+.node .ignored{margin-top:12px;padding-top:10px;border-top:1px solid rgba(221,211,193,.8);display:block}
+.node .ign-head{margin-bottom:7px}
+.node .otags{display:flex;flex-wrap:wrap;gap:6px}
+.node .otag{display:inline-flex;align-items:center;gap:5px;padding:2px 3px 2px 9px;border:1px solid var(--line);background:rgba(244,239,230,.55);border-radius:8px;font:600 12px/1.35 var(--sans);color:var(--ink-2);letter-spacing:.005em}
+.node .otag.more{padding:2px 8px;border-style:dashed;color:var(--muted)}
+.node .otag.flag{background:var(--amber-soft);border-color:rgba(176,111,31,.45);color:#6B4110}
+.node .otag .otag-fork{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);opacity:0;transition:opacity .15s,background .15s,border-color .15s,color .15s}
+.node .otag .otag-fork svg{width:11px;height:11px}
+.node .otag:hover .otag-fork,.node .otag .otag-fork:focus-visible{opacity:1}
+.node .otag .otag-fork:hover{background:var(--card);border-color:var(--line-2);color:var(--ink)}
+@media (hover:none){.node .otag .otag-fork{opacity:.8}}
+.nc{grid-template-columns:13px 1fr auto;column-gap:10px;align-items:start}
+.nc-main{min-width:0}
+.nc-fork{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;margin-top:2px;border-radius:7px;border:1px solid var(--line);background:var(--card-2);color:var(--muted);font:600 11px var(--sans);white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.nc-fork svg{width:11px;height:11px}
+.nc-fork:hover{color:var(--ink);border-color:var(--line-2);background:var(--card)}
+.hero-add{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px 0 9px;border-radius:999px;border:1px dashed var(--line-2);background:rgba(252,249,243,.5);color:var(--muted);font:600 11.5px var(--sans);transition:background .15s,border-color .15s,color .15s}
+.hero-add svg{width:11px;height:11px}
+.hero-add:hover{color:var(--ink);border-color:var(--ink-2);background:var(--card)}
+.scan-wrap{margin-top:14px}
+.scan-card{display:flex;gap:13px;align-items:flex-start;padding:16px 16px 15px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,var(--card),var(--card-2))}
+.scan-orb{flex:0 0 34px;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber-line)}
+.scan-orb svg{width:15px;height:15px}
+.scan-card.running .scan-orb{animation:orbPulse 1.6s ease-in-out infinite}
+@keyframes orbPulse{0%,100%{box-shadow:0 0 0 0 rgba(176,111,31,.25)}50%{box-shadow:0 0 0 7px rgba(176,111,31,0)}}
+.scan-body{min-width:0}
+.scan-t{font-family:var(--serif);font-size:20px;line-height:1.2;color:var(--ink)}
+.scan-s{font-size:12.5px;line-height:1.5;color:var(--muted);margin-top:4px;max-width:46em}
+.scan-btn{margin-top:11px}
+.scan-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:8px}
+.scan-lbl{display:inline-flex;align-items:center;gap:6px;font:600 10px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--amber-ink)}
+.scan-lbl svg{width:11px;height:11px}
+.scan-sub{font:500 11px var(--sans);color:var(--muted);margin-top:3px}
+.topics{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);max-height:min(46vh,430px);overflow-y:auto;padding-right:4px}
+.topic{display:flex;gap:11px;align-items:flex-start;text-align:left;width:100%;min-width:0;overflow:hidden;padding:13px 14px 12px;border:1px solid var(--line);border-radius:13px;background:var(--card-2);transition:border-color .18s,background .18s,box-shadow .18s}
+.topic:hover{border-color:var(--line-2);background:var(--card)}
+.topic.picked{border-color:var(--ink);background:var(--card);box-shadow:0 0 0 3px rgba(62,92,69,.14)}
+.topic.picked .cc-radio{border:5px solid var(--accent);background:var(--card)}
+.tp-ev{font:600 10px var(--mono);letter-spacing:.06em;color:var(--faint);margin-top:3px;text-transform:uppercase}
+.tp-hints{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.tp-hint{font:500 11.5px var(--sans);color:var(--ink-2);background:var(--paper-2);border-radius:6px;padding:2px 7px;line-height:1.4}
+.scan-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap}
+.scan-foot .hintline{margin-top:0}
+.scan-foot .linkbtn{display:inline-flex;align-items:center;gap:5px}
+.scan-foot .linkbtn svg{width:11px;height:11px}
+
+/* ── v4 polish: roomier shelves, clearer labels, lighter add-step, dimmer closed ── */
+.bhead .nm{font:600 13.5px var(--sans);letter-spacing:.005em;color:var(--accent-ink);padding:2px 8px}
+.bhead.closed .nm{color:#7B7160}
+.bhead .bico svg{width:12px;height:12px}
+.ghost{padding:9px 18px;border:1px dashed var(--line-2);border-radius:999px;background:transparent;color:var(--muted);font-weight:600;font-size:11.5px;letter-spacing:.01em}
+.ghost:hover{border-color:var(--accent);color:var(--ink);background:rgba(252,249,243,.7);box-shadow:none}
+.ghost .plus{width:18px;height:18px;flex:0 0 18px;border-radius:50%;border:1px solid var(--line-2);color:var(--muted);background:transparent}
+.ghost:hover .plus{border-color:var(--accent);color:var(--accent)}
+.ghost .plus svg{width:10px;height:10px}
+.ghost.selected{border-color:var(--ink-2);border-style:solid;color:var(--ink);background:var(--card)}
+.node.dim{background:#EFEADF;border-color:var(--line);opacity:.88}
+.node.dim .why{color:#6A6152}
+.stop{background:rgba(240,235,224,.72)}
+.stop p{color:#43392C}
+.node-add{color:var(--ink-2);border-color:var(--line-2);background:var(--card)}
+.node-add:hover{background:var(--accent);border-color:var(--accent);color:#F4F0E4}
+.node .otag .otag-fork{width:20px;height:20px}
+.node .otag.more{border:0;background:transparent;padding:2px 2px;color:var(--faint)}
+.shelf-box{fill:rgba(252,249,243,.5);stroke:var(--line);stroke-width:1;stroke-dasharray:3 6;stroke-linecap:round}
+.node-add{right:22px}
+.shelf-cap{font:600 9px var(--mono);letter-spacing:.13em;text-transform:uppercase;fill:var(--faint)}
+.topics{max-height:min(50vh,470px)}
+
 </style>
 </head>
 <body>
@@ -654,9 +735,10 @@ window.addEventListener('error', function(e){ window.__errs.push(String(e.messag
 window.addEventListener('unhandledrejection', function(e){ window.__errs.push('rejection: ' + String(e.reason)); });
 
 /* ── constants & icons ─────────────────── */
-const KEY = 'livingplans.v3';
+const KEY = 'livingplans.v4';
 const CARD_W = 330, COL_GAP = 56, PITCH = CARD_W + COL_GAP;
 const ROW_GAP = 44, FORK_GAP = 36, MIN_SCALE = 0.7;
+const SHELF_COL_GAP = 56, SHELF_ROW_GAP = 62, NEST_INDENT = 26;
 const AI_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-flash';
 const MODELS = [
@@ -816,7 +898,7 @@ function seed(){
     id: 'p-app',
     title: 'Build the Living Plans app',
     intent: {
-      need: 'Build a calm web app where a goal, the choices behind it and the options rejected stay readable for months.',
+      need: 'Build a web app where a goal, the choices behind it and the options rejected stay readable for months.',
       limits: [
         { id: 'al1', text: 'No accounts in v1' },
         { id: 'al2', text: 'One screen, no dashboard noise' },
@@ -833,31 +915,63 @@ function seed(){
           mk('ad1', 'Build it as a web app', -48, 'A tree of choices needs a screen — and a web app opens everywhere.',
             'The Hermes preview pane can show any URL, so the same app can sit beside the chat. A native app would mean one codebase per system for a read-first tool.',
             ['I read plans on a laptop screen'],
-            [{ text: 'Native desktop app', why: 'One codebase per system for a screen that mostly shows text.' }, { text: 'Obsidian Canvas plugin', why: 'Plans locked in one vault; clumsy on a phone.' }]),
+            [{ text: 'Native desktop app', why: 'One codebase per system for a screen that mostly shows text.' }, { text: 'Paper and a notebook', why: 'No links, no search, nothing to re-read.' }]),
           mk('ad2', 'Start with one self-contained HTML file', -41, 'No build step, opens offline, one file to publish.',
-            'Fonts, CSS and JS are inlined by a small build.py; the result is one index.html.',
+            'Fonts, CSS and JS are inlined by a small build.py; the result is one index.html. It depends on the choice above: a web app is what makes a single file possible.',
             ['One file stays under a megabyte', 'Vanilla JS is enough for cards and a tree'],
             [{ text: 'React + Vite', why: 'Fast to grow — and a toolchain to keep alive for a one-screen app.' }, { text: 'Next.js + Supabase', why: 'Real accounts on day one — more than the first week needs.' }]),
           mk('ad3', 'Keep plans in the browser first', -34, 'No server to run, nothing to keep alive.',
             'localStorage holds one JSON object; Export/Import moves plans between machines. A server can be added later without changing the shape of a plan.',
             ['One person, one browser, is enough until plans exist'],
-            [{ text: 'A small server on the VPS', why: 'One set of plans on every device — but a service to run from day one.' }, { text: 'Markdown files in the vault', why: 'Lovely in Obsidian; hard to edit a tree in a UI.' }]),
-          mk('ad4', 'Draw the tree myself with cards and SVG', -27, 'Full control of the calm look, nothing to fight.',
-            'Cards sit on a pixel grid, lane heights are measured from the DOM, wires are SVG curves. Branch lanes alternate right and left so the goal stays on the axis.',
+            [{ text: 'A small server on the VPS', why: 'One set of plans on every device — but a service to run from day one.' }, { text: 'Markdown files in the vault', why: 'Lovely in Obsidian; hard to edit a tree in a UI.' }])
+        ]
+      },
+      {
+        id: 'b-tree', name: 'Own the tree', forkDecisionId: 'ad1', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('bt1', 'Draw the tree myself with cards and SVG', -27, 'Full control of the look, nothing to fight.',
+            'Cards sit on a pixel grid, heights are measured from the DOM, wires are SVG curves. Parallel paths hang beside the spine at the step where they fork.',
             ['A few dozen cards per plan at most'],
-            [{ text: 'React Flow', why: 'Pan and zoom ready-made — heavier, and a library’s look.' }, { text: 'Mermaid', why: 'Fast, but it reads as a diagram, not a place to stay.' }, { text: 'D3 tree layout', why: 'Gorgeous, and a week of work before the first plan.' }]),
-          mk('ad5', 'Use DeepSeek for the Challenger', -20, 'Cheap, fast, already wired into Hermes, and its JSON mode behaves.',
+            [{ text: 'React Flow', why: 'Pan and zoom ready-made — heavier, and a library’s look.' }, { text: 'Mermaid', why: 'Fast, but it reads as a diagram, not a place to stay.' }, { text: 'D3 tree layout', why: 'Gorgeous, and a week of work before the first plan.' }])
+        ]
+      },
+      {
+        id: 'b-model', name: 'DeepSeek Challenger', forkDecisionId: 'ad1', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('bm1', 'Use DeepSeek for the Challenger', -20, 'Cheap, fast, already wired into Hermes, and its JSON mode behaves.',
             'deepseek-flash answers a Challenger pass in about a second. Deep thinking is switched off for structured calls: with it on, JSON came back wordy and slow.',
             ['A cent-scale model is strong enough to challenge a small plan'],
-            [{ text: 'GPT-4o mini', why: 'A second vendor for about the same result.' }, { text: 'Claude Sonnet', why: 'Better prose, several times the price for two sentences.' }, { text: 'Local Llama', why: 'Free per call — and a GPU bill for anything useful.' }]),
-          mk('ad6', 'Publish on GitHub Pages', -12, 'A public URL with zero servers to keep.',
-            'The repo is public under kornava and Pages serves the built index.html from main. The same file runs offline.',
-            ['Pages keeps serving a 450 KB single file'],
-            [{ text: 'Vercel', why: 'Great workflow, another account.' }, { text: 'Tailscale only', why: 'Works for me; not for sharing.' }]),
-          mk('ad7', 'Draft plans with Hermes, not copy-paste', -3, 'I already talk my choices out in sessions; the agent can read them.',
+            [{ text: 'GPT-4o mini', why: 'A second vendor for about the same result.' }, { text: 'Claude Sonnet', why: 'Better prose, several times the price for two sentences.' }, { text: 'Local Llama', why: 'Free per call — and a GPU bill for anything useful.' }])
+        ]
+      },
+      {
+        id: 'b-hermes', name: 'Hermes session drafts', forkDecisionId: 'ad1', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('bh1', 'Draft plans with Hermes, not copy-paste', -3, 'I already talk my choices out in sessions; the agent can read them.',
             'A small server on the VPS reads this profile’s sessions, groups them by goal, and can merge several sessions into one plan. Hermes calls the same API from a plugin.',
             ['Most plans span more than one session', 'Sessions are readable from the profile state database'],
             [{ text: 'A paste box', why: 'Works today — I would never keep it up to date.' }, { text: 'An automatic watcher', why: 'Would capture everything, including nothing.' }])
+        ]
+      },
+      {
+        id: 'b-canvas', name: 'Obsidian Canvas', forkDecisionId: 'ad1', status: 'closed',
+        closedReason: 'Canvas files are JSON positioned by hand. The tree would not stay readable, and mobile Canvas is clumsy.',
+        closedAt: at(-26), reopenedAt: null,
+        decisions: [
+          mk('ac1', 'Keep plans as canvas files', -45, 'Everything already lives in the vault.', '', [], [])
+        ]
+      },
+      {
+        id: 'b-pages', name: 'GitHub Pages', forkDecisionId: 'ad2', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('bp1', 'Publish on GitHub Pages', -12, 'A public URL with zero servers to keep.',
+            'The repo is public under kornava and Pages serves the built index.html from main. The same file runs offline. This path depends on the single-file choice above.',
+            ['Pages keeps serving a 450 KB single file'],
+            [{ text: 'Vercel', why: 'Great workflow, another account.' }, { text: 'Tailscale only', why: 'Works for me; not for sharing.' }])
         ]
       },
       {
@@ -870,14 +984,6 @@ function seed(){
             [{ text: 'Supabase', why: 'Hosted and instant — plans leave my machines.' }]),
           mk('as2', 'Open the plan beside the chat', -1, 'The tree sits next to the conversation that changes it.',
             '', [], [{ text: 'A separate browser tab', why: 'Works, but the context switch loses the thread.' }])
-        ]
-      },
-      {
-        id: 'b-canvas', name: 'Build on Obsidian Canvas', forkDecisionId: 'ad4', status: 'closed',
-        closedReason: 'Canvas files are JSON positioned by hand. The tree would not stay readable, and mobile Canvas is clumsy.',
-        closedAt: at(-26), reopenedAt: null,
-        decisions: [
-          mk('ac1', 'Keep plans as canvas files', -26, 'Everything already lives in the vault.', '', [], [])
         ]
       }
     ],
@@ -1185,6 +1291,7 @@ function normalize(st){
       b.id = b.id || uid('b'); b.name = b.name || 'Path';
       b.status = b.status === 'closed' ? 'closed' : 'active';
       b.decisions = Array.isArray(b.decisions) ? b.decisions : [];
+      b.forkedFromOption = (typeof b.forkedFromOption === 'string' && b.forkedFromOption.trim()) ? b.forkedFromOption.trim() : null;
       b.decisions.forEach(d => {
         d.id = d.id || uid('d'); d.title = d.title || 'Untitled decision';
         d.why = d.why || ''; d.detail = d.detail || '';
@@ -1409,7 +1516,7 @@ let canvasW = 0, canvasH = 0;
 /* ── accessors ─────────────────────────── */
 const plan = () => S.plans.find(p => p.id === S.ui.planId) || S.plans[0] || null;
 const mainBranch = p => p.branches.find(b => !b.forkDecisionId) || p.branches[0];
-const validBranches = p => p.branches.filter(b => b.forkDecisionId && findDecision(p, b.forkDecisionId));
+const validBranches = p => p.branches.filter(b => b.forkDecisionId && (b.forkDecisionId === '@goal' || findDecision(p, b.forkDecisionId)));
 function findDecision(p, id){
   for(const b of p.branches){
     const i = b.decisions.findIndex(d => d.id === id);
@@ -1538,21 +1645,23 @@ function planHTML(p){
     : '';
   const parts = [];
   main.decisions.forEach((d, i) => parts.push(nodeHTML(p, main, d, i)));
-  parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add a decision">' +
-    '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add a decision' : 'Add the first decision') + '</span></button>');
+  parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add a dependent step">' +
+    '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add a dependent step' : 'Add the first step') + '</span></button>');
   vb.forEach(b => {
     parts.push(bheadHTML(p, b));
     b.decisions.forEach((d, i) => parts.push(nodeHTML(p, b, d, i)));
     if(b.status === 'closed') parts.push(stopHTML(p, b));
-    else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a decision to this path">' +
-      '<span class="plus">' + ic('plus') + '</span><span>Add a decision</span></button>');
+    else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a dependent step to this path">' +
+      '<span class="plus">' + ic('plus') + '</span><span>Add a dependent step</span></button>');
   });
   return '' +
     '<div class="hero">' +
       '<div class="hero-eyebrow"><span>Goal</span><span class="edot"></span></div>' +
       '<div class="intent-hit" role="button" tabindex="0" data-act="selectIntent" aria-label="Open the goal">' +
         '<h1 class="hero-title">' + esc(p.intent.need) + '</h1>' +
-        ((limitsHtml || flagHtml) ? '<div class="limits">' + limitsHtml + flagHtml + '</div>' : '') +
+        '<div class="limits">' + limitsHtml + flagHtml +
+          '<button class="hero-add" data-act="newPathFromGoal" title="Start a parallel path that does not depend on any step below">' + ic('plus') + '<span>Parallel path</span></button>' +
+        '</div>' +
       '</div>' +
     '</div>' +
     '<div class="stem"></div>' +
@@ -1564,6 +1673,7 @@ function planHTML(p){
 }
 function nodeHTML(p, b, d, idx){
   const isMain = !b.forkDecisionId;
+  const canBranch = isMain || b.status !== 'closed';
   const of = openOnDecision(p, d).sort((x, y) => new Date(y.raisedAt) - new Date(x.raisedAt));
   let ignored = '';
   if(d.notChosen && d.notChosen.length){
@@ -1573,12 +1683,14 @@ function nodeHTML(p, b, d, idx){
     restIx.forEach(i => { if(show.length < 2) show.push(i); });
     const shown = show.map(i => {
       const n = d.notChosen[i]; const f = optFinding(p, d, i);
-      let cls = 'otag', attrs = '';
-      if(f){ cls += ' flag' + (freshFinding(f) ? ' fresh' : ''); attrs = ' data-fid="' + f.id + '" title="' + esc(f.short || f.text) + '"'; }
-      return '<span class="' + cls + '"' + attrs + '>' + (f ? ic('sparkle', 'otag-ic') : '') + esc(n.text) + '</span>';
+      return '<span class="otag' + (f ? ' flag' + (freshFinding(f) ? ' fresh' : '') : '') + '">' +
+        (f ? ic('sparkle', 'otag-ic') : '') +
+        '<span class="otxt">' + esc(n.text) + '</span>' +
+        (canBranch ? '<button class="otag-fork" data-act="forkFromOption" data-dec="' + d.id + '" data-ix="' + i + '" aria-label="Start a parallel path with ' + esc(n.text) + '" title="Start a parallel path from this option">' + ic('plus') + '</button>' : '') +
+      '</span>';
     }).join('');
     const more = d.notChosen.length - show.length;
-    ignored = '<div class="ignored"><span class="ign">Instead of</span><span class="otags">' + shown + (more > 0 ? '<span class="otag">+' + more + '</span>' : '') + '</span></div>';
+    ignored = '<div class="ignored"><div class="ign-head"><span class="ign">Instead of</span></div><div class="otags">' + shown + (more > 0 ? '<span class="otag more">' + more + ' more</span>' : '') + '</div></div>';
   }
   let band = '';
   if(of.length){
@@ -1588,18 +1700,18 @@ function nodeHTML(p, b, d, idx){
   return '<article class="node' + ((!isMain && b.status === 'closed') ? ' dim' : '') + '" role="button" tabindex="0" data-key="d-' + d.id + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '">' +
     '<div class="meta"><span class="date">' + fmtDate(d.date) + '</span>' +
       (of.length ? '<span class="fchip">' + ic('sparkle') + of.length + '</span>' : '') +
-      ((isMain || b.status !== 'closed') ? '<button class="node-add" data-act="branchFromNode" data-id="' + d.id + '" aria-label="New path from this decision" title="New path from here">' + ic('plus') + '</button>' : '') +
     '</div>' +
     '<h3>' + esc(d.title) + '</h3>' +
     (d.why ? '<p class="why">' + esc(d.why) + '</p>' : '') +
     ignored + band +
+    (canBranch ? '<button class="node-add" data-act="branchFromNode" data-id="' + d.id + '" aria-label="Start a parallel path from this decision" title="Start a parallel path from here">' + ic('plus') + '</button>' : '') +
   '</article>';
 }
 function bheadHTML(p, b){
   const fn = openFindingsFor(p, 'branch', b.id).length;
-  return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Path: ' + esc(b.name) + '">' +
-    '<span class="btab"><span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span>' +
-    (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') + '</span>' +
+  return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Parallel path: ' + esc(b.name) + '">' +
+    '<span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span>' +
+    (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') +
   '</div>';
 }
 function stopHTML(p, b){
@@ -1620,129 +1732,173 @@ function layoutTree(animate){
   const heights = {};
   els.forEach(el => { heights[el.dataset.key] = el.offsetHeight; });
   const main = mainBranch(p);
-  const positions = {};
-  const decPos = {};
-  let y = 0;
-  main.decisions.forEach(d => {
-    const k = 'd-' + d.id;
-    positions[k] = { col: 0, y: y };
-    decPos[d.id] = { col: 0, y: y, h: heights[k] || 0 };
-    y += (heights[k] || 0) + ROW_GAP;
-  });
-  positions['ghost'] = { col: 0, y: y };
-  const mainBottom = y + (heights['ghost'] || 0);
-  const laneIntervals = {};
-  laneIntervals[0] = [[0, mainBottom]];
-  const laneFree = (col, a, b) => {
-    const ints = laneIntervals[col] || [];
-    return !ints.some(s => a < s[1] + 26 && b > s[0] - 26);
-  };
-  const pushInt = (col, a, b) => { (laneIntervals[col] = laneIntervals[col] || []).push([a, b]); };
-  const bMeta = {};
-  const placed = new Set([main.id]);
-  const pending = p.branches.filter(b => b.id !== main.id && findDecision(p, b.forkDecisionId));
-  let mainForkCount = 0, guard = 0;
-  while(pending.length && guard++ < 80){
-    let progressed = false;
-    for(let i = 0; i < pending.length; i++){
-      const b = pending[i];
-      const fd = findDecision(p, b.forkDecisionId);
-      if(!fd){ pending.splice(i, 1); i--; continue; }
-      if(!placed.has(fd.br.id)) continue;
-      const startY = decPos[fd.dec.id].y + decPos[fd.dec.id].h + FORK_GAP;
-      const seq = [];
-      let yy = startY;
-      const hk = 'bh-' + b.id;
-      seq.push({ key: hk, y: yy });
-      yy += (heights[hk] || 0) + 18;
-      b.decisions.forEach((d, ix) => {
-        const k = 'd-' + d.id;
-        seq.push({ key: k, y: yy });
-        yy += (heights[k] || 0) + (ix < b.decisions.length - 1 ? ROW_GAP : 0);
-      });
-      const endKey = b.status === 'closed' ? 'stop-' + b.id : 'bg-' + b.id;
-      yy += 28;
-      seq.push({ key: endKey, y: yy });
-      yy += (heights[endKey] || 0);
-      const spanEnd = yy, spanStart = startY;
-      const parentCol = decPos[fd.dec.id].col;
-      let col = null;
-      if(parentCol !== 0){
-        const dir = Math.sign(parentCol);
-        for(let d = 1; d < 10 && col == null; d++){
-          const c = parentCol + dir * d;
-          if(laneFree(c, spanStart, spanEnd)) col = c;
-        }
-        if(col == null) col = parentCol + dir;
-      } else {
-        const firstDir = (mainForkCount % 2 === 0) ? 1 : -1;
-        for(let depth = 1; depth < 10 && col == null; depth++){
-          for(const dir of [firstDir, -firstDir]){
-            const c = dir * depth;
-            if(laneFree(c, spanStart, spanEnd)){ col = c; break; }
-          }
-        }
-        if(col == null) col = firstDir;
-        mainForkCount++;
-      }
-      pushInt(col, spanStart, spanEnd);
-      seq.forEach(it => { positions[it.key] = { col: col, y: it.y }; });
-      b.decisions.forEach(d => {
-        const k = 'd-' + d.id; const o = positions[k];
-        decPos[d.id] = { col: col, y: o.y, h: heights[k] || 0 };
-      });
-      bMeta[b.id] = { col: col, headY: startY, seq: seq };
-      placed.add(b.id); pending.splice(i, 1); i--;
-      progressed = true;
+  const branches = validBranches(p);
+  const TC = CARD_W / 2;                       // trunk centre, in "trunk-left = 0" coordinates
+  const SLOT_R = SHELF_COL_GAP / 2;            // right slot left edge (relative to trunk centre)
+  const SLOT_L = -SHELF_COL_GAP / 2 - CARD_W;  // left slot left edge
+  const items = {};                            // key -> {left, y}
+  const cardBox = {};                          // decisionId -> {left, y, h}
+  const used = new Set();
+  const colSeq = {};                           // branchId -> [{key, cx, top, bottom}]
+  const branchFirstCard = {};                  // branchId -> y of its first card top
+  const forkWires = [];                        // {x, tapY, dotY|null, tapDot|null, toX, toY, closed}
+  const shelfBoxes = [];                       // dashed group frame around a shelf with 2+ paths
+  const childrenOf = id => branches.filter(b => b.forkDecisionId === id && !used.has(b.id));
+
+  function endKeyFor(b){ return b.status === 'closed' ? 'stop-' + b.id : 'bg-' + b.id; }
+
+  function layoutColumn(branch, left, yStart, isMainCol){
+    const cx = left + TC;
+    const seq = [];
+    let y = yStart;
+    if(!isMainCol){
+      const bk = 'bh-' + branch.id;
+      items[bk] = { left: left, y: y };
+      y += (heights[bk] || 0) + 6;
     }
-    if(!progressed) break;
+    branch.decisions.forEach((d, ix) => {
+      const k = 'd-' + d.id;
+      const h = heights[k] || 0;
+      items[k] = { left: left, y: y };
+      cardBox[d.id] = { left: left, y: y, h: h };
+      if(ix === 0) branchFirstCard[branch.id] = y;
+      seq.push({ key: k, cx: cx, top: y, bottom: y + h });
+      y += h;
+      const kids = childrenOf(d.id);
+      if(kids.length){
+        if(isMainCol){
+          const sb = layoutShelf(kids, left, y + ROW_GAP, d, y);
+          y = sb + 14;
+        } else {
+          y += ROW_GAP;
+          for(const k2 of kids){
+            used.add(k2.id);
+            const ind = left + NEST_INDENT;
+            const lk = 'bh-' + k2.id;
+            items[lk] = { left: ind, y: y };
+            y += (heights[lk] || 0) + 6;
+            branchFirstCard[k2.id] = y;
+            forkWires.push({ x: cx, tapY: cardBox[d.id].y + cardBox[d.id].h, dotY: cardBox[d.id].y + cardBox[d.id].h, toX: ind + TC, toY: y, closed: k2.status === 'closed' });
+            const bottom = layoutColumn(k2, ind, y, false);
+            y = bottom + 30;
+          }
+          y -= 30;
+        }
+      }
+      y += ROW_GAP;
+    });
+    y -= ROW_GAP;
+    if(!isMainCol){
+      const ek = endKeyFor(branch);
+      const gy = y + 28;
+      items[ek] = { left: left, y: gy };
+      seq.push({ key: ek, cx: cx, top: gy, bottom: gy + (heights[ek] || 0) });
+      y = gy + (heights[ek] || 0);
+    }
+    colSeq[branch.id] = seq;
+    return y;
   }
-  let maxAbsCol = 0, maxY = 0;
-  Object.keys(positions).forEach(k => {
-    const o = positions[k];
-    maxAbsCol = Math.max(maxAbsCol, Math.abs(o.col));
-    maxY = Math.max(maxY, o.y + (heights[k] || 0));
+
+  // Shelf: parallel paths forked at one decision on the trunk; two slots centred on the trunk axis.
+  function layoutShelf(kids, trunkLeft, topY, d, parentBottom){
+    const tcx = trunkLeft + TC;
+    let y = topY;
+    for(let r = 0; r * 2 < kids.length; r++){
+      const chunk = kids.slice(r * 2, r * 2 + 2);
+      let rowBottom = y;
+      const tapY = r === 0 ? parentBottom : y - 12;
+      chunk.forEach((b, ci) => {
+        const rightSlot = (chunk.length === 1) || ci === 1;
+        const colLeft = tcx + (rightSlot ? SLOT_R : SLOT_L);
+        used.add(b.id);
+        const bottom = layoutColumn(b, colLeft, y, false);
+        forkWires.push({ x: tcx, tapY: tapY, dotY: r === 0 ? parentBottom : null, tapDot: r === 0 ? null : tapY, toX: colLeft + TC, toY: branchFirstCard[b.id], closed: b.status === 'closed' });
+        rowBottom = Math.max(rowBottom, bottom);
+      });
+      y = rowBottom + SHELF_ROW_GAP;
+    }
+    const shelfBottom = y - SHELF_ROW_GAP;
+    if(kids.length >= 2){
+      shelfBoxes.push({ x: tcx + SLOT_L - 16, y: topY - 14, w: (SLOT_R + CARD_W) - SLOT_L + 32, h: shelfBottom - topY + 28, n: kids.length });
+    }
+    return shelfBottom;
+  }
+
+  // Root forks (parallel paths that depend on no step): a shelf right under the goal.
+  let y0 = 0;
+  const rootKids = branches.filter(b => b.forkDecisionId === '@goal' && !used.has(b.id));
+  if(rootKids.length){
+    let y = 0;
+    for(let r = 0; r * 2 < rootKids.length; r++){
+      const chunk = rootKids.slice(r * 2, r * 2 + 2);
+      let rowBottom = y;
+      const tapY = r === 0 ? 0 : y - 12;
+      chunk.forEach((b, ci) => {
+        const rightSlot = (chunk.length === 1) || ci === 1;
+        const colLeft = TC + (rightSlot ? SLOT_R : SLOT_L);
+        used.add(b.id);
+        const bottom = layoutColumn(b, colLeft, y, false);
+        forkWires.push({ x: TC, tapY: tapY, dotY: null, toX: colLeft + TC, toY: branchFirstCard[b.id], closed: b.status === 'closed' });
+        rowBottom = Math.max(rowBottom, bottom);
+      });
+      y = rowBottom + SHELF_ROW_GAP;
+    }
+    y0 = (y - SHELF_ROW_GAP) + 52;
+  }
+
+  // Trunk (main path) + its final ghost.
+  const mainBottom = layoutColumn(main, 0, y0, true);
+  items['ghost'] = { left: 0, y: mainBottom + ROW_GAP };
+  const lastKey = main.decisions.length ? 'd-' + main.decisions[main.decisions.length - 1].id : null;
+  if(lastKey) colSeq[main.id].push({ key: 'ghost', cx: TC, top: mainBottom + ROW_GAP, bottom: mainBottom + ROW_GAP + (heights['ghost'] || 0) });
+
+  // Bounds & positions.
+  let minX = 0, maxX = CARD_W, maxY = 0;
+  Object.keys(items).forEach(k => {
+    const it = items[k];
+    minX = Math.min(minX, it.left);
+    maxX = Math.max(maxX, it.left + CARD_W);
+    maxY = Math.max(maxY, it.y + (heights[k] || 0));
   });
-  const W = 2 * (maxAbsCol * PITCH + CARD_W / 2);
-  const H = maxY + 24;
-  const trunkX = W / 2;
-  const colX = c => trunkX + c * PITCH;
+  const PAD = 22;
+  const shift = PAD - minX;
+  const W = maxX - minX + 2 * PAD;
+  const H = maxY + 26;
   canvasW = W; canvasH = H;
   els.forEach(el => {
-    const k = el.dataset.key; const o = positions[k];
+    const k = el.dataset.key; const o = items[k];
     if(!o){ el.style.display = 'none'; return; }
-    el.style.left = (colX(o.col) - CARD_W / 2) + 'px';
+    el.style.left = (o.left + shift) + 'px';
     el.style.top = o.y + 'px';
   });
+
+  // Wires: serial spines (vertical), forks (curves from the trunk spine to each parallel path's first card).
   const rnd = n => Math.round(n * 10) / 10;
   const mainP = [], activeP = [], closedP = [];
-  let prev = null;
-  main.decisions.forEach(d => {
-    const k = 'd-' + d.id; const o = positions[k]; if(!o) return;
-    if(prev) mainP.push('<path class="w-main" d="M ' + rnd(trunkX) + ' ' + rnd(prev.y + prev.h) + ' V ' + rnd(o.y) + '"/>');
-    prev = { y: o.y, h: heights[k] || 0 };
-  });
-  const g = positions['ghost'];
-  if(prev && g) mainP.push('<path class="w-main" d="M ' + rnd(trunkX) + ' ' + rnd(prev.y + prev.h) + ' V ' + rnd(g.y) + '"/>');
-  p.branches.forEach(b => {
-    const m = bMeta[b.id]; if(!m) return;
-    const x = colX(m.col);
-    const fd = findDecision(p, b.forkDecisionId); if(!fd) return;
-    const fp = decPos[fd.dec.id]; if(!fp) return;
-    const fx = colX(fp.col), fy = fp.y + fp.h;
-    const dy = (m.headY - fy) * 0.5;
-    const closed = b.status === 'closed';
-    const forkPath = '<path class="w-fork' + (closed ? ' closed' : '') + '" d="M ' + rnd(fx) + ' ' + rnd(fy) + ' C ' + rnd(fx) + ' ' + rnd(fy + dy) + ', ' + rnd(x) + ' ' + rnd(m.headY - dy) + ', ' + rnd(x) + ' ' + rnd(m.headY) + '"/>';
-    const dot = '<circle cx="' + rnd(fx) + '" cy="' + rnd(fy) + '" r="2.8" fill="' + (closed ? '#A99E8B' : '#443C30') + '"/>';
-    const lane = [];
-    for(let i = 0; i < m.seq.length - 1; i++){
-      const a = m.seq[i], c = m.seq[i + 1];
-      lane.push('<path class="w-lane' + (closed ? ' closed' : '') + '" d="M ' + rnd(x) + ' ' + rnd(a.y + (heights[a.key] || 0)) + ' V ' + rnd(c.y) + '"/>');
+  Object.keys(colSeq).forEach(bid => {
+    const seq = colSeq[bid]; if(!seq || seq.length < 2) return;
+    const b = p.branches.find(x => x.id === bid);
+    const closed = b && b.id !== main.id && b.status === 'closed';
+    const isMainSeq = bid === main.id;
+    for(let i = 0; i < seq.length - 1; i++){
+      const a = seq[i], c = seq[i + 1];
+      const x = rnd(a.cx + shift);
+      const seg = '<path class="' + (isMainSeq ? 'w-main' : ('w-lane' + (closed ? ' closed' : ''))) + '" d="M ' + x + ' ' + rnd(a.bottom) + ' V ' + rnd(c.top) + '"/>';
+      (isMainSeq ? mainP : (closed ? closedP : activeP)).push(seg);
     }
-    (closed ? closedP : activeP).push(forkPath + dot + lane.join(''));
   });
+  forkWires.forEach(w => {
+    const fx = rnd(w.x + shift), tx = rnd(w.toX + shift), fy = rnd(w.tapY), ty = rnd(w.toY);
+    const dy = Math.max(12, Math.round((ty - fy) * 0.45));
+    const path = '<path class="w-fork' + (w.closed ? ' closed' : '') + '" d="M ' + fx + ' ' + fy + ' C ' + fx + ' ' + rnd(fy + dy) + ', ' + tx + ' ' + rnd(ty - dy) + ', ' + tx + ' ' + ty + '"/>';
+    const dot = w.dotY != null ? '<circle cx="' + fx + '" cy="' + rnd(w.dotY) + '" r="2.8" fill="' + (w.closed ? '#A99E8B' : '#443C30') + '"/>' : '';
+    const tapDot = w.tapDot != null ? '<circle cx="' + fx + '" cy="' + rnd(w.tapDot) + '" r="2.1" fill="#C2B7A2"/>' : '';
+    (w.closed ? closedP : activeP).push(path + dot + tapDot);
+  });
+  const boxesHTML = shelfBoxes.map(b => '<rect class="shelf-box" x="' + rnd(b.x + shift) + '" y="' + rnd(b.y) + '" width="' + rnd(b.w) + '" height="' + rnd(b.h) + '" rx="22"/>' +
+    (b.n > 1 ? '<text class="shelf-cap" x="' + rnd(b.x + shift + 20) + '" y="' + rnd(b.y + b.h - 10) + '">' + b.n + ' parallel paths · forked at this step</text>' : '')).join('');
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = closedP.join('') + mainP.join('') + activeP.join('');
+  svg.innerHTML = boxesHTML + closedP.join('') + mainP.join('') + activeP.join('');
   tree.style.width = W + 'px'; tree.style.height = H + 'px';
   box.style.width = '0px'; box.style.height = '0px';
   applyScale();
@@ -1979,11 +2135,15 @@ function assRow(a){
 }
 function ncRow(p, dec, n, i){
   const f = optFinding(p, dec, i);
-  return '<div class="nc' + (f ? ' flagged' : '') + '"><span class="xmark">—</span><div>' +
-    '<div class="t">' + esc(n.text) + (f ? ' <span class="optsp">' + ic('sparkle', 'otag-ic') + '</span>' : '') + '</div>' +
-    (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') +
-    (f ? '<div class="ncf"><span class="ncf-ic">' + ic('sparkle') + '</span><div><div class="ncf-t">' + esc(f.text) + '</div><div class="ncf-m"><span>Challenger · reconsider this option</span><button class="act" data-act="resolveFinding" data-fid="' + f.id + '">Mark resolved</button></div></div></div>' : '') +
-  '</div></div>';
+  return '<div class="nc' + (f ? ' flagged' : '') + '">' +
+    '<span class="xmark">—</span>' +
+    '<div class="nc-main">' +
+      '<div class="t">' + esc(n.text) + (f ? ' <span class="optsp">' + ic('sparkle', 'otag-ic') + '</span>' : '') + '</div>' +
+      (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') +
+      (f ? '<div class="ncf"><span class="ncf-ic">' + ic('sparkle') + '</span><div><div class="ncf-t">' + esc(f.text) + '</div><div class="ncf-m"><span>Challenger · reconsider this option</span><button class="act" data-act="resolveFinding" data-fid="' + f.id + '">Mark resolved</button></div></div></div>' : '') +
+    '</div>' +
+    '<button class="nc-fork" data-act="forkFromOption" data-dec="' + dec.id + '" data-ix="' + i + '" title="Start a parallel path with this option">' + ic('fork') + '<span>Path</span></button>' +
+  '</div>';
 }
 function inspHead(eyebrow, dotCls, closeAct){
   return '<div class="insp-head">' +
@@ -2007,7 +2167,7 @@ function decisionInspector(p, fd){
       '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + '</section>' +
     '</div>' +
     '<div class="insp-foot">' +
-      '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Branch from here</button>' +
+      '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Parallel path</button>' +
       '<button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>' +
       '<button class="btn" data-act="editDecision">' + ic('edit') + ' Edit</button>' +
     '</div>';
@@ -2030,8 +2190,10 @@ function intentInspector(p){
 }
 function branchInspector(p, b){
   const isClosed = b.status === 'closed';
-  const fd = b.forkDecisionId ? findDecision(p, b.forkDecisionId) : null;
-  const sub = fd ? ('Forks from “' + esc(fd.dec.title) + '”') : 'The main spine';
+  const isGoalFork = b.forkDecisionId === '@goal';
+  const fd = (b.forkDecisionId && !isGoalFork) ? findDecision(p, b.forkDecisionId) : null;
+  let sub = isGoalFork ? 'Forks from the goal' : (fd ? ('Forks from “' + esc(fd.dec.title) + '”') : 'The main path');
+  if(b.forkedFromOption) sub += ' · from the rejected option “' + esc(b.forkedFromOption) + '”';
   const fs = allFindingsFor(p, 'branch', b.id);
   const footer = isClosed
     ? '<button class="btn accent grow" data-act="reopenBranch">' + ic('fork') + ' Reopen path</button><button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>'
@@ -2066,7 +2228,7 @@ function editorHTML(d){
   let eyebrow = '', title = '', note = '', body = '', saveLabel = 'Save';
   if(d.kind === 'editDecision'){
     const loc = findDecision(p, d.id);
-    eyebrow = 'Edit <span class="sep">·</span> ' + (loc ? (loc.br.forkDecisionId ? esc(loc.br.name) : 'Decision ' + (loc.idx + 1)) : 'Decision');
+    eyebrow = 'Edit <span class="sep">·</span> ' + (loc ? esc(loc.br.forkDecisionId ? loc.br.name : 'Main path') : 'Step');
     saveLabel = 'Save decision';
     body =
       '<div class="field"><label>Decision</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What was chosen, in a few words"></div>' +
@@ -2093,21 +2255,31 @@ function editorHTML(d){
       '</div>';
   } else if(d.kind === 'addDecision'){
     const b = p.branches.find(x => x.id === d.branchId);
-    eyebrow = 'New decision <span class="sep">·</span> ' + (b && b.forkDecisionId ? esc(b.name) : 'Main path');
-    saveLabel = 'Add decision';
+    eyebrow = 'New step <span class="sep">·</span> ' + (b && b.forkDecisionId ? esc(b.name) : 'Main path');
+    const last = b && b.decisions.length ? b.decisions[b.decisions.length - 1] : null;
+    note = last ? ('Next step on this path — it depends on “' + esc(last.title) + '”.') : 'The first step on this path.';
+    saveLabel = 'Add step';
     body =
+      '<p class="editor-note">' + note + '</p>' +
       '<div class="field"><label>Decision</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What was chosen, in a few words"></div>' +
       '<div class="field"><label>Why this choice</label><textarea class="input" data-df="why" rows="3" placeholder="The reason in one plain sentence">' + esc(d.why) + '</textarea></div>' +
       '<div class="field"><label>What it assumes <span class="opt">optional · one per line</span></label><textarea class="input" data-df="assumptionsText" rows="3" placeholder="e.g. A buyer will pay before seeing a unit">' + esc(d.assumptionsText) + '</textarea></div>';
   } else if(d.kind === 'newBranch'){
-    const loc = findDecision(p, d.forkId);
-    eyebrow = 'New path <span class="sep">·</span> ' + (loc ? 'from choice ' + (loc.idx + 1) : 'branch');
-    note = loc ? 'A new path starts from “' + esc(loc.dec.title) + '”. The main path stays as it is.' : '';
+    const isGoal = d.forkId === '@goal';
+    const loc = isGoal ? null : findDecision(p, d.forkId);
+    eyebrow = 'New parallel path <span class="sep">·</span> ' + (isGoal ? 'from the goal' : 'forks at a step');
+    if(isGoal){
+      note = 'A path that starts from the goal — for a choice that does not depend on any step on another path.';
+    } else if(d.forkOption){
+      note = 'A parallel path with the option you rejected — forked from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the paths that start from the same step.';
+    } else {
+      note = 'A parallel path forked from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the other paths from that step; nothing after that choice has to change.';
+    }
     saveLabel = 'Create path';
     body =
-      (note ? '<p class="editor-note">' + note + '</p>' : '') +
+      '<p class="editor-note">' + note + '</p>' +
       '<div class="field"><label>Name this path</label><input class="input" data-df="name" value="' + esc(d.name) + '" placeholder="e.g. Start with shops"></div>' +
-      '<div class="field"><label>First decision on it</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What would you do differently?"></div>' +
+      '<div class="field"><label>First decision on it</label><input class="input" data-df="title" value="' + esc(d.title) + '" placeholder="What would you do instead?"></div>' +
       '<div class="field"><label>Why this choice</label><textarea class="input" data-df="why" rows="3" placeholder="The reason in one plain sentence">' + esc(d.why) + '</textarea></div>';
   } else if(d.kind === 'editIntent'){
     eyebrow = 'Edit goal';
@@ -2164,11 +2336,23 @@ function startEditIntent(){
   draft = { kind: 'editIntent', need: p.intent.need, limits: p.intent.limits.map(l => ({ id: l.id, text: l.text })) };
   renderInspector(); focusDraftField(['need']);
 }
-function startNewBranch(){
-  const p = plan(); if(!selection || selection.type !== 'decision') return;
-  const fd = findDecision(p, selection.id); if(!fd) return;
-  draft = { kind: 'newBranch', forkId: selection.id, name: '', title: '', why: '' };
-  renderInspector(); focusDraftField(['name']);
+function startNewBranch(opts){
+  opts = opts || {};
+  const p = plan();
+  let forkId = opts.forkId || null;
+  if(!forkId && selection && selection.type === 'decision') forkId = selection.id;
+  if(!forkId) return;
+  let loc = null;
+  if(forkId !== '@goal'){ loc = findDecision(p, forkId); if(!loc) return; }
+  let opt = null;
+  if(opts.optionIx != null && loc && loc.dec.notChosen[opts.optionIx]) opt = loc.dec.notChosen[opts.optionIx];
+  draft = {
+    kind: 'newBranch', forkId: forkId,
+    forkOption: opt ? opt.text : '', forkOptionIx: opt ? opts.optionIx : null,
+    name: opt ? clean(opt.text, 48) : '', title: opt ? opt.text : '', why: ''
+  };
+  if(forkId !== '@goal'){ selection = { type: 'decision', id: forkId }; syncSelection(); }
+  renderInspector(); focusDraftField([opt ? 'title' : 'name']);
 }
 function startAddDecision(branchId){
   const p = plan(); if(!p) return;
@@ -2217,7 +2401,7 @@ function saveDraft(){
     b.decisions.push(nd);
     selection = { type: 'decision', id: nd.id }; draft = null;
     commit({ focusId: nd.id });
-    toast('Decision added to the path.');
+    toast('Step added — it sits after the step above it.');
   } else if(k === 'newBranch'){
     if(!draft.name.trim()){ toast('Name the new path.'); return; }
     if(!draft.title.trim()){ toast('Give the new path its first decision.'); return; }
@@ -2225,11 +2409,13 @@ function saveDraft(){
     p.branches.push({
       id: bid, name: clean(draft.name, 50), forkDecisionId: draft.forkId, status: 'active',
       closedReason: null, closedAt: null, reopenedAt: null,
+      forkedFromOption: draft.forkOption || null,
       decisions: [{ id: did, title: clean(draft.title, 90), date: nowISO(), why: clean(draft.why, 200), detail: '', assumptions: [], notChosen: [] }]
     });
+    const wasGoal = draft.forkId === '@goal', wasOpt = !!draft.forkOption;
     selection = { type: 'decision', id: did }; draft = null;
     commit({ focusId: did });
-    toast('Path created — it runs beside the main one.');
+    toast(wasGoal ? 'Parallel path created from the goal.' : wasOpt ? 'Parallel path created from the rejected option.' : 'Parallel path created — it runs beside the other paths.');
   } else if(k === 'editIntent'){
     if(!draft.need.trim()){ toast('The goal needs a sentence.'); return; }
     p.intent.need = clean(draft.need, 320);
@@ -2335,8 +2521,9 @@ function planForAI(p){
   const branches = validBranches(p);
   branches.forEach((b, bi) => {
     const bk = 'b' + (bi + 1); keyMap[bk] = { type: 'branch', id: b.id };
-    const fd = findDecision(p, b.forkDecisionId);
-    const fk = fd ? ('d' + (main.decisions.findIndex(x => x.id === fd.dec.id) + 1)) : 'd1';
+    let fk;
+    if(b.forkDecisionId === '@goal') fk = 'the goal';
+    else { const fd = findDecision(p, b.forkDecisionId); fk = fd ? ('d' + (main.decisions.findIndex(x => x.id === fd.dec.id) + 1)) : 'd1'; }
     lines.push('', 'BRANCH [' + bk + '] "' + b.name + '" — forks after ' + fk + ', status: ' + b.status + (b.status === 'closed' ? '. Closed because: ' + (b.closedReason || '-') + (b.closedAt ? ' (closed ' + toDateInput(b.closedAt) + ')' : '') : ''));
     b.decisions.forEach((d, i) => addDec(bk + '.' + (i + 1), d, '  '));
   });
@@ -2625,7 +2812,7 @@ function confirmDeletePlan(){
 function openModal(kind){
   if(kind === 'newPlan') modalState = { kind: 'newPlan', title: '', need: '', limits: '' };
   else if(kind === 'settings') modalState = { kind: 'settings', key: '', model: S.settings.model || DEFAULT_MODEL, keep: !!S.settings.apiKey, cleared: false, status: null, testBusy: false, serverUrl: S.settings.serverUrl || '', serverBusy: false, serverStatus: null };
-  else if(kind === 'session') modalState = { kind: 'session', tab: (NET.ok ? 'sessions' : 'paste'), text: '', lang: 'English', length: 'short', files: [], busy: false, error: '', clusters: null, candBusy: false, candError: '', picked: null, selected: {}, manualOpen: false, sessionList: null, listBusy: false, sQuery: '' };
+  else if(kind === 'session') modalState = { kind: 'session', tab: (NET.ok ? 'sessions' : 'paste'), text: '', lang: 'English', length: 'short', files: [], busy: false, error: '', scan: null, scanBusy: false, scanError: '', scanMeta: null, picked: null, selected: {}, manualOpen: false, sessionList: null, listBusy: false, sQuery: '' };
   else if(kind === 'reset') modalState = { kind: 'reset' };
   else if(kind === 'about') modalState = { kind: 'about' };
   else return;
@@ -2754,7 +2941,7 @@ function confirmReset(){
 }
 function exportPlans(){
   closeMenu(); closePlanMenu();
-  const data = { app: 'living-plans', version: 3, exportedAt: nowISO(), plans: S.plans };
+  const data = { app: 'living-plans', version: 4, exportedAt: nowISO(), plans: S.plans };
   try{
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -2847,7 +3034,7 @@ function openSessionModal(){
   closeSidebar(); closeMenu();
   pendingSession = null;
   openModal('session');
-  if(modalState && modalState.kind === 'session' && modalState.tab === 'sessions' && !modalState.clusters && !modalState.candBusy) loadCandidates(false);
+  if(modalState && modalState.kind === 'session' && modalState.tab === 'sessions' && !modalState.scan && !modalState.scanBusy) loadScan(false);
 }
 function setSessionBusy(b){
   if(modalState && modalState.kind === 'session') modalState.busy = !!b;
@@ -2868,7 +3055,7 @@ function updateSessionFilesLabel(){
 }
 function pickedSessionIds(){
   const st = modalState; if(!st) return [];
-  if(st.picked && st.picked.type === 'cluster' && st.clusters) return ((st.clusters[st.picked.ix] || {}).sessions || []).slice();
+  if(st.picked && st.picked.type === 'topic' && st.scan) return ((st.scan.topics[st.picked.ix] || {}).sessions || []).slice();
   if(st.picked && st.picked.type === 'manual') return Object.keys(st.selected || {}).filter(id => st.selected[id]);
   return [];
 }
@@ -2876,28 +3063,45 @@ function sessionTab(tab){
   if(!modalState || modalState.kind !== 'session') return;
   modalState.tab = tab === 'paste' ? 'paste' : 'sessions'; modalState.error = '';
   renderModal();
-  if(modalState.tab === 'sessions' && !modalState.clusters && !modalState.candBusy) loadCandidates(false);
+  if(modalState.tab === 'sessions' && !modalState.scan && !modalState.scanBusy) loadScan(false);
   if(modalState.tab === 'sessions' && modalState.manualOpen && !modalState.sessionList) loadSessions();
 }
-async function loadCandidates(refresh){
-  if(!modalState || modalState.kind !== 'session' || modalState.candBusy) return;
+async function loadScan(refresh){
+  if(!modalState || modalState.kind !== 'session') return;
   const st = modalState;
-  st.candBusy = true; st.candError = ''; renderModal();
-  try{
-    const res = await apiCall('/api/sessions/candidates', { refresh: !!refresh }, { timeout: 60000 });
-    st.candBusy = false;
-    st.clusters = Array.isArray(res.clusters) ? res.clusters : [];
-    if(res.error) st.candError = String(res.error);
-    if(!st.picked && st.clusters.length) st.picked = { type: 'cluster', ix: 0 };
-  }catch(err){
-    st.candBusy = false;
-    st.candError = String((err && err.message) || 'Could not read your sessions.');
+  if(refresh){
+    if(st.scanBusy) return;
+    st.scanBusy = true; st.scanError = ''; renderModal();
+    try{
+      const res = await apiCall('/api/sessions/scan', { refresh: true }, { timeout: 330000 });
+      st.scanBusy = false;
+      st.scan = { topics: Array.isArray(res.topics) ? res.topics : [], scannedAt: res.scannedAt || null, sessionCount: res.sessionCount || 0, cached: false };
+      st.scanMeta = { sessionCount: res.sessionCount || 0 };
+      if(res.error) st.scanError = String(res.error);
+      if(st.scan.topics.length && !(st.picked && st.picked.type === 'manual')) st.picked = { type: 'topic', ix: 0 };
+      if(st.picked && st.picked.type === 'topic' && st.picked.ix >= st.scan.topics.length) st.picked = st.scan.topics.length ? { type: 'topic', ix: 0 } : null;
+    }catch(err){
+      st.scanBusy = false;
+      st.scanError = String((err && err.message) || 'The scan failed.').slice(0, 200);
+    }
+    if(modalState === st) renderModal();
+    return;
   }
-  if(modalState === st) renderModal();
+  try{
+    const res = await apiCall('/api/sessions/scan', { refresh: false }, { timeout: 20000 });
+    if(modalState !== st) return;
+    st.scanMeta = { sessionCount: res.sessionCount || 0 };
+    st.scan = { topics: Array.isArray(res.topics) ? res.topics : [], scannedAt: res.scannedAt || null, sessionCount: res.sessionCount || 0, cached: !!res.cached };
+    if(res.error && !st.scan.topics.length) st.scanError = String(res.error);
+    if(st.scan.topics.length && !st.picked) st.picked = { type: 'topic', ix: 0 };
+    renderModal();
+  }catch(err){
+    if(modalState === st){ st.scanMeta = { sessionCount: 0 }; st.scanError = String((err && err.message) || ''); renderModal(); }
+  }
 }
-function pickCluster(ix){
-  if(!modalState || modalState.kind !== 'session' || !modalState.clusters) return;
-  modalState.picked = { type: 'cluster', ix: ix };
+function pickTopic(ix){
+  if(!modalState || modalState.kind !== 'session' || !modalState.scan) return;
+  modalState.picked = { type: 'topic', ix: ix };
   renderModal();
 }
 function openManual(){
@@ -2999,28 +3203,46 @@ function sessionModalHTML(st){
     '</div>' : '';
   let body = '';
   if(useServer){
-    const clusters = st.clusters;
-    let clHTML;
-    if(st.candBusy && !clusters){
-      clHTML = '<div class="skeleton"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div><p class="hintline">Reading your recent sessions — finding the ones where you weighed a choice…</p>';
-    } else if(st.candError && !(clusters && clusters.length)){
-      clHTML = '<div class="notice"><span>' + esc(st.candError) + '</span><button class="linkbtn" data-act="loadCandidates">Try again</button></div>';
-    } else if(clusters && clusters.length){
-      clHTML = '<div class="clusters">' + clusters.map((c, i) => {
-        const picked = st.picked && st.picked.type === 'cluster' && st.picked.ix === i;
-        return '<button class="cluster' + (picked ? ' picked' : '') + '" data-act="pickCluster" data-ix="' + i + '">' +
-          '<span class="cc-radio"></span>' +
-          '<span class="cc-body">' +
-            '<span class="cc-head"><span class="cc-title">' + esc(c.title) + '</span><span class="cc-conf ' + esc(c.confidence || 'medium') + '">' + esc(c.confidence || 'medium') + '</span></span>' +
-            (c.why ? '<span class="cc-why">' + esc(c.why) + '</span>' : '') +
-            '<span class="cc-meta">' + c.sessions.length + ' session' + (c.sessions.length === 1 ? '' : 's') + ' · ' + c.messageCount + ' messages</span>' +
-            '<span class="cc-sess">' + (c.sessionTitles || []).map(t => '“' + esc(t) + '”').join(' · ') + '</span>' +
-          '</span></button>';
-      }).join('') + '</div>' +
-      '<div class="clusters-foot"><button class="linkbtn" data-act="loadCandidates" data-refresh="1">Look again</button><span class="hintline">Only sessions where a choice was weighed are listed.</span></div>';
+    const topics = st.scan ? (st.scan.topics || []) : [];
+    const meta = st.scanMeta || {};
+    const nSess = (st.scan && st.scan.sessionCount) || meta.sessionCount || 0;
+    let scanHTML = '';
+    if(st.scanBusy){
+      scanHTML = '<div class="scan-card running">' +
+        '<div class="scan-orb">' + ic('sparkle') + '</div>' +
+        '<div class="scan-body"><div class="scan-t">Deep scan in progress…</div>' +
+        '<div class="scan-s">Reading ' + (nSess || 'all') + ' sessions at high reasoning — looking for topics you came back to, even across sessions. Usually 20–90 seconds.</div></div>' +
+      '</div>';
+    } else if(topics.length){
+      const metaBits = [];
+      if(st.scan && st.scan.scannedAt) metaBits.push('Scanned ' + fmtDate(st.scan.scannedAt));
+      if(nSess) metaBits.push(nSess + ' sessions read');
+      scanHTML = '<div class="scan-head"><div><div class="scan-lbl">' + ic('sparkle') + ' Suggested topics</div>' +
+          '<div class="scan-sub">' + metaBits.join(' · ') + '</div></div>' +
+          '<button class="linkbtn" data-act="scanSessions">Scan again</button></div>' +
+        '<div class="topics">' + topics.map((tp, i) => {
+          const picked = st.picked && st.picked.type === 'topic' && st.picked.ix === i;
+          const ns = (tp.sessions || []).length;
+          return '<button class="topic' + (picked ? ' picked' : '') + '" data-act="pickTopic" data-ix="' + i + '">' +
+            '<span class="cc-radio"></span>' +
+            '<span class="cc-body">' +
+              '<span class="cc-head"><span class="cc-title">' + esc(tp.title) + '</span><span class="cc-conf ' + esc(tp.confidence || 'medium') + '">' + esc(tp.confidence || 'medium') + '</span></span>' +
+              (tp.why ? '<span class="cc-why">' + esc(tp.why) + '</span>' : '') +
+              '<span class="tp-ev">' + ns + ' session' + (ns === 1 ? '' : 's') + ' · ' + (tp.messageCount || 0) + ' messages' + (tp.span ? ' · ' + esc(tp.span) : '') + '</span>' +
+              '<span class="cc-sess">' + (tp.sessionTitles || []).map(x => '“' + esc(x) + '”').join(' · ') + '</span>' +
+              ((tp.decisionsHint && tp.decisionsHint.length) ? '<span class="tp-hints">' + tp.decisionsHint.map(h => '<span class="tp-hint">' + esc(h) + '</span>').join('') + '</span>' : '') +
+            '</span></button>';
+        }).join('') + '</div>' +
+        '<div class="scan-foot"><span class="hintline">A topic can span several sessions, or one long session. Pick one, then draft.</span></div>';
     } else {
-      clHTML = '<p class="quiet">No clear decision-making conversations in your recent sessions. Pick sessions yourself below.</p>';
+      scanHTML = '<div class="scan-card">' +
+        '<div class="scan-orb">' + ic('sparkle') + '</div>' +
+        '<div class="scan-body"><div class="scan-t">Find the topics worth a plan.</div>' +
+        '<div class="scan-s">DeepSeek reads all ' + (nSess ? nSess : 'of your') + ' sessions with high reasoning and suggests topics you talked about more than once — even when they are scattered across different sessions.</div>' +
+        '<button class="btn primary scan-btn" data-act="scanSessions">' + ic('sparkle') + ' Scan all sessions</button></div>' +
+      '</div>';
     }
+    const scanErr = st.scanError && !st.scanBusy && !topics.length ? '<div class="notice"><span>' + esc(st.scanError) + '</span></div>' : '';
     let man;
     if(st.manualOpen){
       const list = st.sessionList || [];
@@ -3038,7 +3260,7 @@ function sessionModalHTML(st){
     } else {
       man = '<button class="linkbtn" data-act="openManual">Or pick sessions yourself →</button>';
     }
-    body = '<div class="cand-wrap">' + clHTML + '</div>' +
+    body = '<div class="scan-wrap">' + scanHTML + scanErr + '</div>' +
       '<div class="manual-wrap">' + man + '</div>' +
       '<div class="two-col">' +
         '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
@@ -3066,7 +3288,7 @@ function sessionModalHTML(st){
     '<div class="m-eyebrow">' + ic('sparkle') + '<span>From your sessions</span></div>' +
     '<h2>Turn sessions into a plan.</h2>' +
     '<p class="lead">' + (server
-      ? 'Conversations where you weighed a choice — one or several. Pick what the Challenger found, or choose the sessions yourself.'
+      ? 'DeepSeek scans everything you talked about and suggests the topics worth a plan — one session or several.'
       : 'Paste one or more Hermes sessions. The Challenger finds the goal, the choices, what you ignored, and the paths you closed.') + '</p>' +
     tabs + body +
     '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" id="draftBtn" data-act="' + (useServer ? 'draftFromSessions' : 'draftFromSession') + '"' + (st.busy || !canDraft ? ' disabled' : '') + '>' + esc(btnLabel) + '</button></div>' +
@@ -3158,8 +3380,8 @@ document.addEventListener('click', function(e){
     case 'openNewPlan': closeSidebar(); closeMenu(); openModal('newPlan'); break;
     case 'openSession': openSessionModal(); break;
     case 'sessionTab': sessionTab(t.dataset.tab); break;
-    case 'pickCluster': pickCluster(+t.dataset.ix); break;
-    case 'loadCandidates': loadCandidates(!!t.dataset.refresh); break;
+    case 'pickTopic': pickTopic(+t.dataset.ix); break;
+    case 'scanSessions': loadScan(true); break;
     case 'openManual': openManual(); break;
     case 'loadSessions': loadSessions(); break;
     case 'toggleSession': toggleSession(t.dataset.id); break;
@@ -3167,6 +3389,8 @@ document.addEventListener('click', function(e){
     case 'connectServer': connectServer(); break;
     case 'disconnectServer': disconnectServer(); break;
     case 'branchFromNode': selection = { type: 'decision', id: t.dataset.id }; draft = null; syncSelection(); startNewBranch(); break;
+    case 'forkFromOption': { const fd = findDecision(plan(), t.dataset.dec); if(!fd) break; draft = null; startNewBranch({ forkId: t.dataset.dec, optionIx: +t.dataset.ix }); break; }
+    case 'newPathFromGoal': draft = null; startNewBranch({ forkId: '@goal' }); break;
     case 'toggleSidebar': sidebarOpen = !sidebarOpen; $('#sidebar').classList.toggle('open', sidebarOpen); $('#sidebarScrim').classList.toggle('open', sidebarOpen); break;
     case 'closeSidebar': closeSidebar(); break;
     case 'toggleMenu': menuOpen = !menuOpen; $('#sideMenu').classList.toggle('open', menuOpen); break;

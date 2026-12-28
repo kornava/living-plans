@@ -143,6 +143,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/sessions/candidates":
                 self._json(200, core.candidates(body.get("query") or "", bool(body.get("refresh"))))
                 return
+            if path == "/api/sessions/scan":
+                import time as _t
+                t0 = _t.time()
+                res = core.scan_sessions(bool(body.get("refresh")), body.get("query") or "")
+                res["durationMs"] = int((_t.time() - t0) * 1000)
+                self._json(200, res)
+                return
             if path == "/api/ai/draft":
                 pl = core.draft_from_sessions(body.get("sessionIds") or [], body.get("language") or "English", body.get("length") or "short")
                 self._json(200, {"ok": True, "plan": pl})

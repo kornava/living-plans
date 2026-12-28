@@ -156,7 +156,10 @@ def deepseek(messages, json_mode=True, temperature=0.3, max_tokens=1500, timeout
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    if not thinking:
+    if thinking:
+        body["thinking"] = {"type": "enabled"}
+        body["reasoning_effort"] = "high"
+    else:
         body["thinking"] = {"type": "disabled"}
     req = urllib.request.Request(
         DEEPSEEK_BASE + "/chat/completions",
@@ -486,11 +489,14 @@ def plan_for_ai(p):
     for bi, b in enumerate(valid_branches):
         bk = "b" + str(bi + 1)
         keymap[bk] = {"type": "branch", "id": b["id"]}
-        fork = find_decision(p, b.get("forkDecisionId"))
-        fork_key = "d1"
-        if fork:
-            mi = next((i for i, x in enumerate((main or {}).get("decisions") or []) if x["id"] == fork["dec"]["id"]), 0)
-            fork_key = "d" + str(mi + 1)
+        if b.get("forkDecisionId") == "@goal":
+            fork_key = "the goal"
+        else:
+            fork = find_decision(p, b.get("forkDecisionId"))
+            fork_key = "d1"
+            if fork:
+                mi = next((i for i, x in enumerate((main or {}).get("decisions") or []) if x["id"] == fork["dec"]["id"]), 0)
+                fork_key = "d" + str(mi + 1)
         lines.append("")
         head = f'BRANCH [{bk}] "{b.get("name", "")}" — forks after {fork_key}, status: {b.get("status")}'
         if b.get("status") == "closed":
@@ -842,6 +848,149 @@ def candidates(query="", refresh=False):
     if not query:
         kv_set(cache_key, res)
     return res
+
+
+
+# ───────────────────────── deep scan: topics worth a living plan ─────────────────────────
+
+SCAN_SYSTEM = "\n".join([
+    'You are scanning the owner\'s ENTIRE Hermes session history to find topics that deserve a Living Plan.',
+    'A Living Plan fits a topic where the owner set a goal or weighed real choices (which product, which tech, which route, which provider, which house...).',
+    'Look especially for topics the owner came back to: the same theme spread across SEVERAL sessions, or ONE long session with sustained work on a goal. Merge scattered mentions into one topic and include every session id that belongs to it.',
+    'Rules:',
+    '- Return 0 to 6 topics, strongest first. Empty is allowed when nothing deserves a plan.',
+    '- Skip pure Q&A, one-off errands, debugging-only sessions, short status checks.',
+    '- Each topic: {"title": max 6 words, "why": ONE sentence max 140 characters (what goal/choices and why it is worth a plan), "sessions": ["exact id", ...], "confidence": "high"|"medium"|"low", "decisions_hint": ["2 to 4 short tentative decisions"]}.',
+    '- Use only ids from the catalog. Never invent an id. A topic may contain one long session or many short ones.',
+    '- "why" and "decisions_hint" are written in the owner\'s language (English unless the sessions are clearly French).',
+    'Reply with JSON only: {"topics":[{"title":"...","why":"...","sessions":["..."],"confidence":"...","decisions_hint":["..."]}]}',
+])
+
+
+def _session_digest(s):
+    """Small cached digest of a session: spread user messages + the last assistant line."""
+    key = f"digest:{s['id']}:{s['messageCount']}"
+    cached, _ = kv_get(key)
+    if cached and isinstance(cached, dict) and cached.get("text"):
+        return cached["text"]
+    if not STATE_DB.exists():
+        return ""
+    try:
+        con = _sessions_conn()
+        rows = con.execute(
+            "SELECT role, content FROM messages WHERE session_id=? AND role IN ('user','assistant') "
+            "AND content IS NOT NULL AND TRIM(content)<>'' ORDER BY id ASC", (s["id"],)).fetchall()
+        con.close()
+    except Exception:
+        return ""
+    users, last_assistant = [], ""
+    for role, content in rows:
+        c = re.sub(r"\s+", " ", re.sub(r"\[Saif kornava\]|\[Saif\]", "", str(content))).strip()
+        if not c:
+            continue
+        if role == "user":
+            users.append(c)
+        else:
+            last_assistant = c
+    parts = []
+    if users:
+        idxs = sorted({round(i * (len(users) - 1) / 7) for i in range(8)}) if len(users) > 8 else list(range(len(users)))
+        for i in idxs:
+            parts.append("U: " + users[i][:210])
+    if last_assistant:
+        parts.append("A: " + last_assistant[:220])
+    text = "\n    ".join(parts)
+    if text:
+        try:
+            kv_set(key, {"text": text})
+        except Exception:
+            pass
+    return text
+
+
+def scan_sessions(refresh=False, query=""):
+    """Deep, high-reasoning scan across ALL sessions: topics worth a living plan."""
+    sessions = list_sessions(limit=200)
+    if not sessions:
+        return {"topics": [], "scannedAt": None, "sessionCount": 0, "cached": False}
+    fp = f"{len(sessions)}|{max((s.get('lastActivityAt') or '') for s in sessions)}"
+    cache_key = "scan:v1:" + (query or "").strip().lower()
+    cached, _ = kv_get(cache_key)
+    if not refresh and cached and cached.get("fingerprint") == fp:
+        out = dict(cached); out["cached"] = True
+        out.pop("fingerprint", None)
+        return out
+    base = {"topics": [], "sessionCount": len(sessions), "cached": False, "fingerprint": fp}
+    if not has_key():
+        base["error"] = "No DeepSeek key on the server."
+        return base
+    blocks, used, valid = [], 0, {}
+    for s in sessions:
+        d = _session_digest(s)
+        if not d:
+            continue
+        valid[s["id"]] = s
+        block = f"[{s['id']}] {s['title']} · {s['messageCount']} msgs · {(s.get('lastActivityAt') or '')[:10]} · {s['source']}\n    {d}"
+        if used + len(block) > 115000:
+            break
+        blocks.append(block); used += len(block)
+    if not blocks:
+        return base
+    usr = ("The owner's sessions, newest first (id · title · messages · last activity · source).\n\n"
+           + "\n\n".join(blocks)
+           + ("\n\nOwner's focus right now: " + query.strip() if (query or "").strip() else "")
+           + "\n\nReturn JSON: {\"topics\":[{\"title\":\"...\",\"why\":\"...\",\"sessions\":[\"<id>\",...],\"confidence\":\"high|medium|low\",\"decisions_hint\":[\"...\"]}]}")
+    try:
+        out = deepseek([
+            {"role": "system", "content": SCAN_SYSTEM},
+            {"role": "user", "content": usr},
+        ], json_mode=True, temperature=0.3, max_tokens=4000, timeout=300, thinking=True)
+    except Exception as e:
+        base["error"] = str(e)[:200]
+        return base
+    topics = []
+    for t in (out.get("topics") or [])[:8]:
+        if not isinstance(t, dict):
+            continue
+        ids = []
+        for x in (t.get("sessions") or []):
+            if x in valid and x not in ids:
+                ids.append(x)
+        if not ids:
+            continue
+        ids = ids[:12]
+        msgs = sum(int(valid[i].get("messageCount") or 0) for i in ids)
+        dates = sorted((valid[i].get("lastActivityAt") or "")[:10] for i in ids if valid[i].get("lastActivityAt"))
+        span = ""
+        if dates:
+            d0, d1 = dates[0], dates[-1]
+            def _m(ds):
+                try:
+                    return _parse_iso(ds).strftime("%b %Y")
+                except Exception:
+                    return ""
+            span = _m(d0) if _m(d0) == _m(d1) else (_m(d0) + " – " + _m(d1))
+        conf = t.get("confidence") if t.get("confidence") in ("high", "medium", "low") else "medium"
+        hints = [clean(x, 80) for x in (t.get("decisions_hint") or []) if clean(x)][:4]
+        topics.append({
+            "title": clean(t.get("title"), 70) or "A topic worth a plan",
+            "why": clean(t.get("why"), 140),
+            "sessions": ids,
+            "confidence": conf,
+            "messageCount": msgs,
+            "sessionTitles": [valid[i]["title"] for i in ids][:6],
+            "span": span,
+            "decisionsHint": hints,
+        })
+    topics = topics[:6]
+    result = {"fingerprint": fp, "scannedAt": now_iso(), "sessionCount": len(valid),
+              "model": DEFAULT_MODEL, "topics": topics, "cached": False}
+    try:
+        kv_set(cache_key, result)
+    except Exception:
+        pass
+    out2 = dict(result); out2.pop("fingerprint", None)
+    return out2
 
 
 def health():
