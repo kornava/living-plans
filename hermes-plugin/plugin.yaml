@@ -1,0 +1,6 @@
+name: living-plans
+version: 0.2.0
+description: "Living Plans — read and edit plans, turn Hermes sessions into plans, and run the Challenger through the local Living Plans server."
+author: Saif
+provides_tools:
+  - living_plans

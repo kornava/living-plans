@@ -1,4 +1,4 @@
-/* Living Plans v2 — app */
+/* Living Plans v3 — app */
 (function(){
 'use strict';
 window.__errs = [];
@@ -6,7 +6,7 @@ window.addEventListener('error', function(e){ window.__errs.push(String(e.messag
 window.addEventListener('unhandledrejection', function(e){ window.__errs.push('rejection: ' + String(e.reason)); });
 
 /* ── constants & icons ─────────────────── */
-const KEY = 'livingplans.v2';
+const KEY = 'livingplans.v3';
 const CARD_W = 330, COL_GAP = 56, PITCH = CARD_W + COL_GAP;
 const ROW_GAP = 44, FORK_GAP = 36, MIN_SCALE = 0.7;
 const AI_BASE = 'https://api.deepseek.com';
@@ -146,7 +146,7 @@ function compactSessionText(raw){
   return hits >= 3 ? out.join('\n') : raw;
 }
 
-/* ── seed: three simple example plans ──── */
+/* ── seed: four example plans ──────────── */
 function seed(){
   const base = new Date(); base.setHours(10, 0, 0, 0);
   const at = (off, hour) => {
@@ -155,7 +155,108 @@ function seed(){
     if(hour != null) d.setHours(hour, 0, 0, 0);
     return d.toISOString();
   };
+  const mk = (id, title, off, why, detail, ass, nc) => ({
+    id: id, title: title, date: at(off), why: why, detail: detail || '',
+    assumptions: (ass || []).map((x, i) => typeof x === 'string'
+      ? { id: id + 'a' + (i + 1), text: x, checkedAt: null, recheckBy: null }
+      : { id: x.id || (id + 'a' + (i + 1)), text: x.text, checkedAt: x.checkedAt || null, recheckBy: x.recheckBy || null }),
+    notChosen: (nc || []).map(x => typeof x === 'string' ? { text: x, why: '' } : { text: x.text, why: x.why || '' })
+  });
 
+  /* ── 1 · a plan full of technology choices ── */
+  const app = {
+    id: 'p-app',
+    title: 'Build the Living Plans app',
+    intent: {
+      need: 'Build a calm web app where a goal, the choices behind it and the options rejected stay readable for months.',
+      limits: [
+        { id: 'al1', text: 'No accounts in v1' },
+        { id: 'al2', text: 'One screen, no dashboard noise' },
+        { id: 'al3', text: 'Ship on GitHub Pages' }
+      ],
+      createdAt: at(-50), updatedAt: at(-1), recheckBy: at(30)
+    },
+    createdAt: at(-50), updatedAt: at(-1), lastCheckedAt: at(-1, 9),
+    branches: [
+      {
+        id: 'main', name: 'Main path', forkDecisionId: null, status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('ad1', 'Build it as a web app', -48, 'A tree of choices needs a screen — and a web app opens everywhere.',
+            'The Hermes preview pane can show any URL, so the same app can sit beside the chat. A native app would mean one codebase per system for a read-first tool.',
+            ['I read plans on a laptop screen'],
+            [{ text: 'Native desktop app', why: 'One codebase per system for a screen that mostly shows text.' }, { text: 'Obsidian Canvas plugin', why: 'Plans locked in one vault; clumsy on a phone.' }]),
+          mk('ad2', 'Start with one self-contained HTML file', -41, 'No build step, opens offline, one file to publish.',
+            'Fonts, CSS and JS are inlined by a small build.py; the result is one index.html.',
+            ['One file stays under a megabyte', 'Vanilla JS is enough for cards and a tree'],
+            [{ text: 'React + Vite', why: 'Fast to grow — and a toolchain to keep alive for a one-screen app.' }, { text: 'Next.js + Supabase', why: 'Real accounts on day one — more than the first week needs.' }]),
+          mk('ad3', 'Keep plans in the browser first', -34, 'No server to run, nothing to keep alive.',
+            'localStorage holds one JSON object; Export/Import moves plans between machines. A server can be added later without changing the shape of a plan.',
+            ['One person, one browser, is enough until plans exist'],
+            [{ text: 'A small server on the VPS', why: 'One set of plans on every device — but a service to run from day one.' }, { text: 'Markdown files in the vault', why: 'Lovely in Obsidian; hard to edit a tree in a UI.' }]),
+          mk('ad4', 'Draw the tree myself with cards and SVG', -27, 'Full control of the calm look, nothing to fight.',
+            'Cards sit on a pixel grid, lane heights are measured from the DOM, wires are SVG curves. Branch lanes alternate right and left so the goal stays on the axis.',
+            ['A few dozen cards per plan at most'],
+            [{ text: 'React Flow', why: 'Pan and zoom ready-made — heavier, and a library’s look.' }, { text: 'Mermaid', why: 'Fast, but it reads as a diagram, not a place to stay.' }, { text: 'D3 tree layout', why: 'Gorgeous, and a week of work before the first plan.' }]),
+          mk('ad5', 'Use DeepSeek for the Challenger', -20, 'Cheap, fast, already wired into Hermes, and its JSON mode behaves.',
+            'deepseek-flash answers a Challenger pass in about a second. Deep thinking is switched off for structured calls: with it on, JSON came back wordy and slow.',
+            ['A cent-scale model is strong enough to challenge a small plan'],
+            [{ text: 'GPT-4o mini', why: 'A second vendor for about the same result.' }, { text: 'Claude Sonnet', why: 'Better prose, several times the price for two sentences.' }, { text: 'Local Llama', why: 'Free per call — and a GPU bill for anything useful.' }]),
+          mk('ad6', 'Publish on GitHub Pages', -12, 'A public URL with zero servers to keep.',
+            'The repo is public under kornava and Pages serves the built index.html from main. The same file runs offline.',
+            ['Pages keeps serving a 450 KB single file'],
+            [{ text: 'Vercel', why: 'Great workflow, another account.' }, { text: 'Tailscale only', why: 'Works for me; not for sharing.' }]),
+          mk('ad7', 'Draft plans with Hermes, not copy-paste', -3, 'I already talk my choices out in sessions; the agent can read them.',
+            'A small server on the VPS reads this profile’s sessions, groups them by goal, and can merge several sessions into one plan. Hermes calls the same API from a plugin.',
+            ['Most plans span more than one session', 'Sessions are readable from the profile state database'],
+            [{ text: 'A paste box', why: 'Works today — I would never keep it up to date.' }, { text: 'An automatic watcher', why: 'Would capture everything, including nothing.' }])
+        ]
+      },
+      {
+        id: 'b-server', name: 'Server + Hermes plugin', forkDecisionId: 'ad3', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('as1', 'Run a small server on the VPS', -5, 'It keeps the plans, the DeepSeek key and the session index.',
+            'Python stdlib only: SQLite for plans, the app at /, JSON under /api. Bound to the Tailscale address so only my devices see it.',
+            ['Tailscale-only access is enough for one owner'],
+            [{ text: 'Supabase', why: 'Hosted and instant — plans leave my machines.' }]),
+          mk('as2', 'Open the plan beside the chat', -1, 'The tree sits next to the conversation that changes it.',
+            '', [], [{ text: 'A separate browser tab', why: 'Works, but the context switch loses the thread.' }])
+        ]
+      },
+      {
+        id: 'b-canvas', name: 'Build on Obsidian Canvas', forkDecisionId: 'ad4', status: 'closed',
+        closedReason: 'Canvas files are JSON positioned by hand. The tree would not stay readable, and mobile Canvas is clumsy.',
+        closedAt: at(-26), reopenedAt: null,
+        decisions: [
+          mk('ac1', 'Keep plans as canvas files', -26, 'Everything already lives in the vault.', '', [], [])
+        ]
+      }
+    ],
+    findings: [
+      {
+        id: 'af1', targetType: 'option', targetId: 'ad3', optionIndex: 0,
+        short: 'Reconsider the server: this plan now lives on three devices.',
+        text: 'You chose localStorage when one browser was enough. The plan is now opened from Safari, the preview pane and the Mac — each keeps its own copy. A small server gives one set of plans, and takes the DeepSeek key out of the browser.',
+        raisedAt: at(-1, 10), state: 'open', by: 'Challenger', source: 'seed', ruleKey: null
+      },
+      {
+        id: 'af2', targetType: 'decision', targetId: 'ad2',
+        short: 'One file is past 2,000 lines — set the split threshold now.',
+        text: 'The single file is why the app ships in one drag, but every change now re-renders 2,000 lines. Decide the line count where a build step becomes cheaper than no build step.',
+        raisedAt: at(-2, 9), state: 'open', by: 'Challenger', source: 'seed', ruleKey: null
+      },
+      {
+        id: 'af3', targetType: 'decision', targetId: 'ad1',
+        short: 'Who reads a plan on a phone?',
+        text: 'If nobody opens a plan on a phone, the narrow layout can wait.',
+        raisedAt: at(-33, 9), state: 'resolved', by: 'Challenger', source: 'seed', ruleKey: null,
+        resolvedAt: at(-30, 18), resolution: 'Checked — plans get reread on the phone; the narrow layout stays.'
+      }
+    ]
+  };
+
+  /* ── 2 · AI bots (the owner's own example) ── */
   const bots = {
     id: 'p-bots',
     title: 'AI bots for small businesses',
@@ -308,11 +409,17 @@ function seed(){
         text: 'WhatsApp may limit simple bots or charge per chat. Check the rules before building.',
         raisedAt: at(-16, 9), state: 'resolved', by: 'Challenger', source: 'seed', ruleKey: null,
         resolvedAt: at(-12, 18), resolution: 'Checked: a click-to-chat link works for the first version.'
+      },
+      {
+        id: 'f4', targetType: 'option', targetId: 'd4', optionIndex: 0,
+        short: 'Reconsider Telegram for your first ten sales.',
+        text: 'You already run Hermes on Telegram, so a bot there ships in an evening. WhatsApp Business needs a provider and approval. Start on Telegram, add WhatsApp when a buyer asks.',
+        raisedAt: at(-1, 10), state: 'open', by: 'Challenger', source: 'seed', ruleKey: null
       }
-    ],
-    queue: []
+    ]
   };
 
+  /* ── 3 · a small trip plan ── */
   const trip = {
     id: 'p-trip',
     title: 'A slow trip to France in spring',
@@ -345,7 +452,7 @@ function seed(){
           {
             id: 't2', title: 'Book the flat before the flights', date: at(-6),
             why: 'Dates set the flight price.',
-            detail: null,
+            detail: '',
             assumptions: [
               { id: 'ta2', text: 'The flat is free 5–26 April', checkedAt: null, recheckBy: null }
             ],
@@ -356,10 +463,10 @@ function seed(){
         ]
       }
     ],
-    findings: [],
-    queue: []
+    findings: []
   };
 
+  /* ── 4 · a small habit plan ── */
   const run = {
     id: 'p-run',
     title: 'Run 5 km without stopping',
@@ -381,7 +488,7 @@ function seed(){
           {
             id: 'r1', title: 'Start with 20 slow minutes', date: at(-21),
             why: 'Slow minutes build the habit safely.',
-            detail: null,
+            detail: '',
             assumptions: [
               { id: 'ra1', text: 'Three mornings a week stay free', checkedAt: at(-2), recheckBy: null }
             ],
@@ -392,7 +499,7 @@ function seed(){
           {
             id: 'r2', title: 'Run every other day', date: at(-7),
             why: 'Rest days make legs stronger.',
-            detail: null,
+            detail: '',
             assumptions: [
               { id: 'ra2', text: 'Mornings before work stay free', checkedAt: null, recheckBy: null }
             ],
@@ -403,15 +510,14 @@ function seed(){
         ]
       }
     ],
-    findings: [],
-    queue: []
+    findings: []
   };
 
   return {
-    v: 2,
-    plans: [bots, trip, run],
-    ui: { view: 'plan', planId: 'p-bots', query: '' },
-    settings: { apiKey: '', model: DEFAULT_MODEL }
+    v: 3,
+    plans: [app, bots, trip, run],
+    ui: { view: 'plan', planId: 'p-app', query: '' },
+    settings: { apiKey: '', model: DEFAULT_MODEL, serverUrl: '' }
   };
 }
 
@@ -445,8 +551,9 @@ function normalize(st){
       f.id = f.id || uid('f'); f.state = f.state === 'resolved' ? 'resolved' : 'open';
       f.raisedAt = f.raisedAt || nowISO(); f.targetType = f.targetType || 'intent'; f.text = f.text || '';
       f.short = f.short || clean(f.text, 60);
+      if(f.targetType === 'option'){ f.optionIndex = Math.max(0, parseInt(f.optionIndex, 10) || 0); }
     });
-    p.queue = [];
+    delete p.queue;
     p.createdAt = p.createdAt || nowISO(); p.updatedAt = p.updatedAt || p.createdAt; p.lastCheckedAt = p.lastCheckedAt || null;
   });
   st.ui = (st.ui && typeof st.ui === 'object') ? st.ui : {};
@@ -455,6 +562,7 @@ function normalize(st){
   if(typeof st.ui.query !== 'string') st.ui.query = '';
   st.settings = (st.settings && typeof st.settings === 'object') ? st.settings : {};
   st.settings.apiKey = typeof st.settings.apiKey === 'string' ? st.settings.apiKey : '';
+  st.settings.serverUrl = typeof st.settings.serverUrl === 'string' ? st.settings.serverUrl : '';
   if(!MODELS.some(m => m.id === st.settings.model)) st.settings.model = DEFAULT_MODEL;
 }
 function load(){
@@ -468,8 +576,177 @@ function load(){
   const st = seed(); normalize(st); return st;
 }
 let S = load();
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
-save();
+function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+function save(){ saveLocal(); serverChanged(); }
+
+/* ── server connection (optional) ──────── */
+let NET = { ok: false, base: '', ai: false, model: '', version: '', error: '' };
+let SYNC = { last: {}, timer: null, dirty: false, flushing: false, pulling: false, pollId: null, warnedAt: 0 };
+let pendingHashPlan = null;
+saveLocal();
+function apiUrl(path){ return (NET.base || '') + path; }
+async function apiCall(path, body, opts){
+  opts = opts || {};
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeout || 30000);
+  let res;
+  try{
+    res = await fetch(apiUrl(path), { method: body === undefined ? 'GET' : 'POST', signal: ctrl.signal,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+  }catch(err){ clearTimeout(timer); throw new Error(err && err.name === 'AbortError' ? 'The server took too long.' : 'The server is not reachable.'); }
+  clearTimeout(timer);
+  let data = null;
+  try{ data = await res.json(); }catch(e){}
+  if(!res.ok || (data && data.ok === false)) throw new Error((data && data.error) || ('Server error ' + res.status));
+  return data || {};
+}
+async function probeServer(base){
+  try{
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(String(base || '').replace(/\/+$/, '') + '/api/health', { signal: ctrl.signal });
+    clearTimeout(timer);
+    if(!res.ok) return null;
+    const h = await res.json();
+    return (h && h.ok && h.name === 'living-plans') ? h : null;
+  }catch(e){ return null; }
+}
+const aiAvailable = () => !!((NET.ok && NET.ai) || S.settings.apiKey);
+const FRESH = new Set();
+function freshFinding(f){ return !!(f && FRESH.has(f.id)); }
+function syncServerFooter(){
+  const el = $('#saveState'); if(!el) return;
+  el.textContent = NET.ok ? 'Synced with your server' : 'Saved in this browser';
+}
+function syncHash(){
+  try{
+    const h = S.ui.view === 'inbox' ? '#/inbox' : (plan() ? '#/plan/' + encodeURIComponent(plan().id) : '');
+    if(location.hash !== h) history.replaceState(null, '', h || (location.pathname + location.search));
+  }catch(e){}
+}
+const sigOfPlans = arr => arr.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(p => JSON.stringify(p)).join('\n');
+function replacePlan(pl){
+  const i = S.plans.findIndex(x => x.id === pl.id);
+  if(i >= 0) S.plans[i] = pl; else S.plans.unshift(pl);
+  normalize({ v: 3, plans: [pl], ui: { view: 'plan', planId: pl.id, query: '' }, settings: {} });
+  SYNC.last[pl.id] = JSON.stringify(pl);
+  saveLocal();
+}
+function adoptNewPlan(pl, msg){
+  normalize({ v: 3, plans: [pl], ui: { view: 'plan', planId: pl.id, query: '' }, settings: {} });
+  S.plans.unshift(pl);
+  SYNC.last[pl.id] = JSON.stringify(pl);
+  S.ui.view = 'plan'; S.ui.planId = pl.id; S.ui.query = '';
+  selection = null; draft = null;
+  saveLocal(); closeModalHard();
+  const s = $('#search'); if(s) s.value = '';
+  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector(); syncHash();
+  toast(msg || 'Plan drafted — click any choice to fix it. Recheck lets the Challenger review it.');
+}
+async function flushServer(){
+  if(!NET.ok || SYNC.flushing) return;
+  if(SYNC.timer){ clearTimeout(SYNC.timer); SYNC.timer = null; }
+  SYNC.flushing = true;
+  const ids = new Set(S.plans.map(p => p.id));
+  try{
+    for(const p of S.plans){
+      const s = JSON.stringify(p);
+      if(SYNC.last[p.id] !== s){
+        await apiCall('/api/plans', { plan: p }, { timeout: 15000 });
+        SYNC.last[p.id] = s;
+      }
+    }
+    for(const id of Object.keys(SYNC.last)){
+      if(!ids.has(id)){
+        await apiCall('/api/plans/delete', { id: id }, { timeout: 15000 });
+        delete SYNC.last[id];
+      }
+    }
+    SYNC.dirty = false;
+  }catch(err){
+    SYNC.dirty = true;
+    if(Date.now() - SYNC.warnedAt > 20000){ SYNC.warnedAt = Date.now(); toast('Server unreachable — changes stay in this browser for now.'); }
+  }
+  SYNC.flushing = false;
+}
+function serverChanged(){
+  if(!NET.ok) return;
+  SYNC.dirty = true;
+  if(SYNC.timer) clearTimeout(SYNC.timer);
+  SYNC.timer = setTimeout(function(){ flushServer(); }, 450);
+}
+function rerenderAll(){
+  if(!window.__booted) return;
+  renderSidebarList(); renderTopbar(); syncServerFooter();
+  if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
+  else if(plan()) renderStagePlan({ animate: false, keepScroll: true });
+  syncSelection(); renderInspector();
+}
+async function pullServerPlans(){
+  if(!NET.ok || SYNC.pulling) return;
+  SYNC.pulling = true;
+  try{
+    const res = await apiCall('/api/plans', undefined, { timeout: 20000 });
+    const serverPlans = Array.isArray(res.plans) ? res.plans : [];
+    if(!serverPlans.length){
+      if(S.plans.length){ SYNC.last = {}; await flushServer(); }
+    } else if(sigOfPlans(serverPlans) !== sigOfPlans(S.plans)){
+      const serverIds = new Set(serverPlans.map(p => p.id));
+      const serverIsExactSubset = serverPlans.every(sp => { const lp = S.plans.find(x => x.id === sp.id); return lp && JSON.stringify(lp) === JSON.stringify(sp); }) && S.plans.some(p => !serverIds.has(p.id));
+      if(serverIsExactSubset){
+        // The server holds an older, smaller copy (e.g. a seed upload was interrupted): finish pushing, don't overwrite local.
+        serverPlans.forEach(sp => { SYNC.last[sp.id] = JSON.stringify(sp); });
+        await flushServer();
+        SYNC.pulling = false;
+        return;
+      }
+      const order = {}; S.plans.forEach((p, i) => { order[p.id] = i; });
+      serverPlans.sort((a, b) => {
+        const ia = order[a.id] == null ? -1 : order[a.id], ib = order[b.id] == null ? -1 : order[b.id];
+        return ia - ib;
+      });
+      S.plans = serverPlans; normalize(S);
+      if(!S.plans.some(p => p.id === S.ui.planId)) S.ui.planId = S.plans[0] ? S.plans[0].id : null;
+      if(selection && selection.type === 'decision' && plan() && !findDecision(plan(), selection.id)){ selection = null; draft = null; }
+      SYNC.last = {}; S.plans.forEach(p => { SYNC.last[p.id] = JSON.stringify(p); });
+      if(pendingHashPlan && S.plans.some(p => p.id === pendingHashPlan)){ S.ui.view = 'plan'; S.ui.planId = pendingHashPlan; pendingHashPlan = null; }
+      saveLocal();
+      if(window.__booted) rerenderAll();
+    } else {
+      serverPlans.forEach(p => { SYNC.last[p.id] = JSON.stringify(p); });
+    }
+  }catch(err){ /* quiet; next poll retries */ }
+  SYNC.pulling = false;
+  if(window.__booted) syncServerFooter();
+}
+function startPolling(){
+  if(SYNC.pollId) clearInterval(SYNC.pollId);
+  SYNC.pollId = setInterval(function(){
+    if(document.visibilityState !== 'visible') return;
+    if(!NET.ok || SYNC.dirty || SYNC.timer || SYNC.flushing || SYNC.pulling) return;
+    if(draft || checking || (modalState && (modalState.busy || modalState.kind === 'edit'))) return;
+    pullServerPlans();
+  }, 9000);
+}
+async function initServer(){
+  const cands = [];
+  if(location.protocol === 'http:' || location.protocol === 'https:') cands.push(location.origin);
+  const saved = (S.settings.serverUrl || '').trim().replace(/\/+$/, '');
+  if(saved && cands.indexOf(saved) < 0) cands.push(saved);
+  let h = null, base = '';
+  for(const c of cands){
+    h = await probeServer(c);
+    if(h){ base = c; break; }
+  }
+  if(!h){ NET = { ok: false, base: '', ai: false, model: '', version: '', error: '' }; syncServerFooter(); return; }
+  NET = { ok: true, base: base, ai: !!h.ai, model: h.model || '', version: h.version || '', error: '' };
+  SYNC.last = {};
+  await pullServerPlans();
+  startPolling();
+  syncServerFooter();
+  if(window.__booted) rerenderAll();
+}
 
 /* transient state */
 let selection = null;
@@ -495,6 +772,8 @@ function findDecision(p, id){
 const openFindings = p => p.findings.filter(f => f.state === 'open');
 const openFindingsFor = (p, type, id) => p.findings.filter(f => f.state === 'open' && f.targetType === type && (type === 'intent' || f.targetId === id));
 const allFindingsFor = (p, type, id) => p.findings.filter(f => f.targetType === type && (type === 'intent' || f.targetId === id));
+const optFinding = (p, d, i) => { const a = p.findings.filter(f => f.state === 'open' && f.targetType === 'option' && f.targetId === d.id && (f.optionIndex || 0) === i); return a.length ? a[a.length - 1] : null; };
+const openOnDecision = (p, d) => p.findings.filter(f => f.state === 'open' && f.targetId === d.id && (f.targetType === 'decision' || f.targetType === 'option'));
 const totalOpen = () => S.plans.reduce((n, p) => n + openFindings(p).length, 0);
 function locateFinding(fid){
   for(const p of S.plans){ const f = p.findings.find(x => x.id === fid); if(f) return { p: p, f: f }; }
@@ -515,7 +794,7 @@ function planHaystack(p){
 }
 function targetKeyForFinding(f){
   if(f.targetType === 'intent') return 'intent';
-  if(f.targetType === 'decision') return 'd-' + f.targetId;
+  if(f.targetType === 'decision' || f.targetType === 'option') return 'd-' + f.targetId;
   if(f.targetType === 'branch'){
     const p = plan(); const b = p.branches.find(x => x.id === f.targetId);
     return (b && b.status === 'closed') ? 'stop-' + f.targetId : 'bh-' + f.targetId;
@@ -527,8 +806,13 @@ function findingTargetLine(p, f){
   if(f.targetType === 'decision'){
     const fd = findDecision(p, f.targetId);
     if(!fd) return 'Decision';
-    if(!fd.br.forkDecisionId) return 'Decision ' + (fd.idx + 1) + ' · ' + fd.dec.title;
-    return fd.br.name + ' · ' + fd.dec.title;
+    return (fd.br.forkDecisionId ? 'On “' + fd.br.name + '”' : 'Main path') + ' · ' + fd.dec.title;
+  }
+  if(f.targetType === 'option'){
+    const fd = findDecision(p, f.targetId);
+    if(!fd) return 'Rejected option';
+    const opt = (fd.dec.notChosen || [])[f.optionIndex || 0];
+    return 'Instead of “' + (opt ? opt.text : 'a rejected option') + '” — after “' + fd.dec.title + '”';
   }
   if(f.targetType === 'branch'){
     const b = p.branches.find(x => x.id === f.targetId);
@@ -613,7 +897,7 @@ function planHTML(p){
     b.decisions.forEach((d, i) => parts.push(nodeHTML(p, b, d, i)));
     if(b.status === 'closed') parts.push(stopHTML(p, b));
     else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a decision to this path">' +
-      '<span class="plus">' + ic('plus') + '</span><span>Add decision</span></button>');
+      '<span class="plus">' + ic('plus') + '</span><span>Add a decision</span></button>');
   });
   return '' +
     '<div class="hero">' +
@@ -632,12 +916,21 @@ function planHTML(p){
 }
 function nodeHTML(p, b, d, idx){
   const isMain = !b.forkDecisionId;
-  const of = openFindingsFor(p, 'decision', d.id).sort((x, y) => new Date(y.raisedAt) - new Date(x.raisedAt));
+  const of = openOnDecision(p, d).sort((x, y) => new Date(y.raisedAt) - new Date(x.raisedAt));
   let ignored = '';
   if(d.notChosen && d.notChosen.length){
-    const shown = d.notChosen.slice(0, 2).map(n => '<span class="otag">' + esc(n.text) + '</span>').join('');
-    const more = d.notChosen.length > 2 ? '<span class="otag">+' + (d.notChosen.length - 2) + '</span>' : '';
-    ignored = '<div class="ignored"><span class="ign">Instead of</span><span class="otags">' + shown + more + '</span></div>';
+    const flagIx = [], restIx = [];
+    d.notChosen.forEach((n, i) => (optFinding(p, d, i) ? flagIx : restIx).push(i));
+    const show = flagIx.slice(0, 2);
+    restIx.forEach(i => { if(show.length < 2) show.push(i); });
+    const shown = show.map(i => {
+      const n = d.notChosen[i]; const f = optFinding(p, d, i);
+      let cls = 'otag', attrs = '';
+      if(f){ cls += ' flag' + (freshFinding(f) ? ' fresh' : ''); attrs = ' data-fid="' + f.id + '" title="' + esc(f.short || f.text) + '"'; }
+      return '<span class="' + cls + '"' + attrs + '>' + (f ? ic('sparkle', 'otag-ic') : '') + esc(n.text) + '</span>';
+    }).join('');
+    const more = d.notChosen.length - show.length;
+    ignored = '<div class="ignored"><span class="ign">Instead of</span><span class="otags">' + shown + (more > 0 ? '<span class="otag">+' + more + '</span>' : '') + '</span></div>';
   }
   let band = '';
   if(of.length){
@@ -645,7 +938,10 @@ function nodeHTML(p, b, d, idx){
     band = '<div class="findband"><span class="fico">' + ic('sparkle') + '</span><div><div class="fname">Challenger</div><div class="ftxt">' + esc(f.short || f.text) + '</div></div>' + (of.length > 1 ? '<span class="fmore">+' + (of.length - 1) + '</span>' : '') + '</div>';
   }
   return '<article class="node' + ((!isMain && b.status === 'closed') ? ' dim' : '') + '" role="button" tabindex="0" data-key="d-' + d.id + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '">' +
-    '<div class="meta"><span class="num">' + (isMain ? 'Decision ' + (idx + 1) : 'Branch decision') + '</span><span class="sep">·</span><span>' + fmtDate(d.date) + '</span></div>' +
+    '<div class="meta"><span class="date">' + fmtDate(d.date) + '</span>' +
+      (of.length ? '<span class="fchip">' + ic('sparkle') + of.length + '</span>' : '') +
+      ((isMain || b.status !== 'closed') ? '<button class="node-add" data-act="branchFromNode" data-id="' + d.id + '" aria-label="New path from this decision" title="New path from here">' + ic('plus') + '</button>' : '') +
+    '</div>' +
     '<h3>' + esc(d.title) + '</h3>' +
     (d.why ? '<p class="why">' + esc(d.why) + '</p>' : '') +
     ignored + band +
@@ -654,7 +950,7 @@ function nodeHTML(p, b, d, idx){
 function bheadHTML(p, b){
   const fn = openFindingsFor(p, 'branch', b.id).length;
   return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Path: ' + esc(b.name) + '">' +
-    '<span class="btab"><span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span><span class="st">' + (b.status === 'closed' ? 'Closed' : 'Active') + '</span>' +
+    '<span class="btab"><span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span>' +
     (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') + '</span>' +
   '</div>';
 }
@@ -1033,8 +1329,13 @@ function assRow(a){
     '<div><div class="at">' + esc(a.text) + '</div><div class="am">' + meta + '</div></div>' +
   '</div>';
 }
-function ncRow(n){
-  return '<div class="nc"><span class="xmark">—</span><div><div class="t">' + esc(n.text) + '</div>' + (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') + '</div></div>';
+function ncRow(p, dec, n, i){
+  const f = optFinding(p, dec, i);
+  return '<div class="nc' + (f ? ' flagged' : '') + '"><span class="xmark">—</span><div>' +
+    '<div class="t">' + esc(n.text) + (f ? ' <span class="optsp">' + ic('sparkle', 'otag-ic') + '</span>' : '') + '</div>' +
+    (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') +
+    (f ? '<div class="ncf"><span class="ncf-ic">' + ic('sparkle') + '</span><div><div class="ncf-t">' + esc(f.text) + '</div><div class="ncf-m"><span>Challenger · reconsider this option</span><button class="act" data-act="resolveFinding" data-fid="' + f.id + '">Mark resolved</button></div></div></div>' : '') +
+  '</div></div>';
 }
 function inspHead(eyebrow, dotCls, closeAct){
   return '<div class="insp-head">' +
@@ -1045,8 +1346,8 @@ function inspHead(eyebrow, dotCls, closeAct){
 function decisionInspector(p, fd){
   const dec = fd.dec, br = fd.br;
   const isMain = !br.forkDecisionId;
-  const eyebrow = isMain ? ('Decision ' + (fd.idx + 1) + ' <span class="sep">·</span> ' + fmtDate(dec.date)) : (esc(br.name) + ' <span class="sep">·</span> ' + fmtDate(dec.date));
-  const dotCls = openFindingsFor(p, 'decision', dec.id).length ? 'amber' : '';
+  const eyebrow = isMain ? ('Decided <span class="sep">·</span> ' + fmtDateLong(dec.date)) : (esc(br.name) + ' <span class="sep">·</span> ' + fmtDateLong(dec.date));
+  const dotCls = openOnDecision(p, dec).length ? 'amber' : '';
   return inspHead(eyebrow, dotCls) +
     '<div class="insp-body">' +
       '<h2 class="insp-title">' + esc(dec.title) + '</h2>' +
@@ -1054,7 +1355,7 @@ function decisionInspector(p, fd){
       '<section class="insp-sec"><h3 class="lbl">Why this choice</h3>' + (dec.why ? '<p class="prose">' + esc(dec.why) + '</p>' : '<p class="quiet">No reason written down yet.</p>') + '</section>' +
       (dec.detail ? '<section class="insp-sec"><h3 class="lbl">More detail</h3><p class="prose">' + esc(dec.detail) + '</p></section>' : '') +
       '<section class="insp-sec"><h3 class="lbl">What it assumes</h3>' + (dec.assumptions.length ? dec.assumptions.map(assRow).join('') : '<p class="quiet">Nothing written down yet. Edit to add one.</p>') + '</section>' +
-      '<section class="insp-sec"><h3 class="lbl">Instead of</h3>' + (dec.notChosen.length ? dec.notChosen.map(ncRow).join('') : '<p class="quiet">Nothing ignored here.</p>') + '</section>' +
+      '<section class="insp-sec"><h3 class="lbl">Instead of</h3>' + (dec.notChosen.length ? dec.notChosen.map((n, i) => ncRow(p, dec, n, i)).join('') : '<p class="quiet">Nothing ignored here.</p>') + '</section>' +
       '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + '</section>' +
     '</div>' +
     '<div class="insp-foot">' +
@@ -1082,7 +1383,7 @@ function intentInspector(p){
 function branchInspector(p, b){
   const isClosed = b.status === 'closed';
   const fd = b.forkDecisionId ? findDecision(p, b.forkDecisionId) : null;
-  const sub = fd ? ('Forks from decision ' + (fd.idx + 1) + ' — ' + esc(fd.dec.title)) : 'The main spine';
+  const sub = fd ? ('Forks from “' + esc(fd.dec.title) + '”') : 'The main spine';
   const fs = allFindingsFor(p, 'branch', b.id);
   const footer = isClosed
     ? '<button class="btn accent grow" data-act="reopenBranch">' + ic('fork') + ' Reopen path</button><button class="btn" data-act="recheck">' + ic('refresh') + ' Recheck</button>'
@@ -1097,12 +1398,12 @@ function branchInspector(p, b){
   }
   if(b.decisions.length){
     body += '<section class="insp-sec"><h3 class="lbl">On this path</h3><div class="plist">' +
-      b.decisions.map((d, i) => '<button data-act="selectDecisionJump" data-id="' + d.id + '"><span class="n">' + pad2(i + 1) + '</span><span>' + esc(d.title) + '</span></button>').join('') +
+      b.decisions.map((d, i) => '<button data-act="selectDecisionJump" data-id="' + d.id + '"><span class="n">·</span><span>' + esc(d.title) + '</span></button>').join('') +
       '</div></section>';
   }
   if(fs.length) body += '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'branch', b.id) + '</section>';
   const dotCls = openFindingsFor(p, 'branch', b.id).length ? 'amber' : (isClosed ? 'faint' : '');
-  return inspHead('Path <span class="sep">·</span> ' + (isClosed ? 'Closed' : 'Active'), dotCls) +
+  return inspHead('Path <span class="sep">·</span> ' + (isClosed ? 'Stopped ' + fmtDate(b.closedAt) : 'Open'), dotCls) +
     '<div class="insp-body">' +
       '<h2 class="insp-title">' + esc(b.forkDecisionId ? b.name : 'Main path') + '</h2>' +
       '<div class="insp-sub">' + sub + '</div>' +
@@ -1343,16 +1644,18 @@ async function aiChat(messages, opts){
 }
 
 const CHALLENGER_SYSTEM = [
-  'You are the Challenger inside the "Living Plan" app.',
+  'You are the Challenger inside the "Living Plans" app.',
   'A plan has a GOAL, LIMITS, a MAIN PATH of decisions, and BRANCHES (some closed with a reason).',
+  'Each decision also lists the options the owner rejected ("Instead of").',
   'Flag only things that could change a decision. Staying quiet is normal: return 0 findings when nothing could change a choice.',
   'Rules:',
   '- Return 0 to 2 findings. Never pad.',
-  '- "target" must be a key from the plan: "intent", "dN" (a main decision), "bN" (a branch) or "bN.M" (a decision on a branch).',
+  '- "target" must be a key from the plan: "intent", "dN" (a main decision), "dN.oM" (an option the owner rejected at that decision), "bN" (a branch), "bN.M" (a decision on a branch) or "bN.M.oK" (an option on a branch decision).',
+  '- The most valuable finding names a rejected option that now looks like the better choice — point at that option and say plainly why, with what to check ("Reconsider X: ...").',
   '- "short" is the line shown on the decision card: max 60 characters, plain words, a sharp question or next check.',
   '- "text" is the full finding: max 220 characters, one sharp point with its reason.',
   '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening.',
-  '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3 or b1 inside "text" or "short".',
+  '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3, b1 or d2.o1 inside "text" or "short".',
   '- If a finding depends on an outside fact (a price, a limit, a rule), phrase it as something to check, not as a fact.',
   '- Never give generic advice, praise, summaries or questions already answered in the plan.',
   '- Do not repeat existing open or resolved findings.',
@@ -1365,40 +1668,45 @@ function planForAI(p){
   lines.push('GOAL: ' + p.intent.need);
   lines.push('LIMITS: ' + (p.intent.limits.length ? p.intent.limits.map(l => l.text).join(' · ') : 'none written'));
   const main = mainBranch(p);
+  const addDec = (key, d, indent) => {
+    keyMap[key] = { type: 'decision', id: d.id };
+    lines.push(indent + '[' + key + '] ' + d.title + ' — Why: ' + (d.why || '-'));
+    if(d.detail) lines.push(indent + '    Detail: ' + d.detail);
+    if(d.assumptions.length) lines.push(indent + '    Assumes: ' + d.assumptions.map(a => a.text + (a.recheckBy ? ' (check by ' + toDateInput(a.recheckBy) + (a.checkedAt ? ', last checked ' + toDateInput(a.checkedAt) : '') + ')' : '')).join('; '));
+    if(d.notChosen.length){
+      const bits = d.notChosen.map((n, i) => {
+        const k = key + '.o' + (i + 1);
+        keyMap[k] = { type: 'option', id: d.id, optionIndex: i };
+        return '[' + k + '] ' + n.text + (n.why ? ' (' + n.why + ')' : '');
+      });
+      lines.push(indent + '    Instead of: ' + bits.join('; '));
+    }
+  };
   lines.push('', 'MAIN PATH:');
-  main.decisions.forEach((d, i) => {
-    const key = 'd' + (i + 1); keyMap[key] = { type: 'decision', id: d.id };
-    lines.push('[' + key + '] ' + d.title + ' — Why: ' + (d.why || '-'));
-    if(d.detail) lines.push('    Detail: ' + d.detail);
-    if(d.assumptions.length) lines.push('    Assumes: ' + d.assumptions.map(a => a.text + (a.recheckBy ? ' (check by ' + toDateInput(a.recheckBy) + (a.checkedAt ? ', last checked ' + toDateInput(a.checkedAt) : '') + ')' : '')).join('; '));
-    if(d.notChosen.length) lines.push('    Instead of: ' + d.notChosen.map(n => n.text + (n.why ? ' (' + n.why + ')' : '')).join('; '));
-  });
+  main.decisions.forEach((d, i) => addDec('d' + (i + 1), d, ''));
   const branches = validBranches(p);
   branches.forEach((b, bi) => {
     const bk = 'b' + (bi + 1); keyMap[bk] = { type: 'branch', id: b.id };
     const fd = findDecision(p, b.forkDecisionId);
     const fk = fd ? ('d' + (main.decisions.findIndex(x => x.id === fd.dec.id) + 1)) : 'd1';
     lines.push('', 'BRANCH [' + bk + '] "' + b.name + '" — forks after ' + fk + ', status: ' + b.status + (b.status === 'closed' ? '. Closed because: ' + (b.closedReason || '-') + (b.closedAt ? ' (closed ' + toDateInput(b.closedAt) + ')' : '') : ''));
-    b.decisions.forEach((d, i) => {
-      const k = bk + '.' + (i + 1); keyMap[k] = { type: 'decision', id: d.id };
-      lines.push('  [' + k + '] ' + d.title + ' — Why: ' + (d.why || '-'));
-      if(d.detail) lines.push('      Detail: ' + d.detail);
-      if(d.assumptions.length) lines.push('      Assumes: ' + d.assumptions.map(a => a.text).join('; '));
-      if(d.notChosen.length) lines.push('      Instead of: ' + d.notChosen.map(n => n.text).join('; '));
-    });
+    b.decisions.forEach((d, i) => addDec(bk + '.' + (i + 1), d, '  '));
   });
   const findKey = f => {
     if(f.targetType === 'intent') return 'intent';
+    let base = '';
     const mi = main.decisions.findIndex(x => x.id === f.targetId);
-    if(f.targetType === 'decision' && mi >= 0) return 'd' + (mi + 1);
-    for(let bi = 0; bi < branches.length; bi++){
-      if(f.targetType === 'branch' && branches[bi].id === f.targetId) return 'b' + (bi + 1);
-      if(f.targetType === 'decision'){
+    if(mi >= 0) base = 'd' + (mi + 1);
+    if(!base){
+      for(let bi = 0; bi < branches.length; bi++){
+        if(f.targetType === 'branch' && branches[bi].id === f.targetId) return 'b' + (bi + 1);
         const di = branches[bi].decisions.findIndex(x => x.id === f.targetId);
-        if(di >= 0) return 'b' + (bi + 1) + '.' + (di + 1);
+        if(di >= 0){ base = 'b' + (bi + 1) + '.' + (di + 1); break; }
       }
     }
-    return '';
+    if(!base) return '';
+    if(f.targetType === 'option') return base + '.o' + ((f.optionIndex || 0) + 1);
+    return base;
   };
   const openF = p.findings.filter(f => f.state === 'open');
   const resF = p.findings.filter(f => f.state === 'resolved');
@@ -1415,6 +1723,7 @@ function addFinding(p, f, source){
     short: clean(f.short || f.text, 64), text: clean(f.text, 260),
     raisedAt: nowISO(), state: 'open', by: 'Challenger', source: source || 'rule', ruleKey: f.ruleKey || null
   };
+  if(f.targetType === 'option') nf.optionIndex = f.optionIndex || 0;
   p.findings.push(nf);
   return nf;
 }
@@ -1451,7 +1760,9 @@ function normalizeAiFindings(p, out, keyMap){
     const n = norm(text);
     if(existing.some(e => e && (e === n || e.slice(0, 50) === n.slice(0, 50) || e.includes(n) || n.includes(e)))) continue;
     if(res.some(r => norm(r.text) === n)) continue;
-    res.push({ targetType: t.type, targetId: t.id, short: short, text: text });
+    const f = { targetType: t.type, targetId: t.id, short: short, text: text };
+    if(t.type === 'option') f.optionIndex = t.optionIndex || 0;
+    res.push(f);
   }
   return res;
 }
@@ -1476,8 +1787,17 @@ async function runPass(p, opts){
 }
 function noResultMessage(aiError){
   if(aiError) return 'AI check failed: ' + String(aiError).slice(0, 110);
-  if(!S.settings.apiKey) return 'Nothing new from the built-in checks. Add a DeepSeek key in Settings for AI checks.';
+  if(!aiAvailable()) return 'Nothing new from the built-in checks. Connect the server or add a DeepSeek key in Settings for AI checks.';
   return 'Nothing new — the Challenger has nothing to add right now.';
+}
+async function serverRecheck(pid){
+  await flushServer();
+  return await apiCall('/api/plans/recheck', { id: pid, model: S.settings.model || DEFAULT_MODEL }, { timeout: 90000 });
+}
+function markFreshAdded(added){
+  if(!added || !added.length) return;
+  added.forEach(f => { if(f && f.id) FRESH.add(f.id); });
+  setTimeout(() => { FRESH.clear(); }, 8000);
 }
 async function recheckCurrent(){
   if(checking) return;
@@ -1485,9 +1805,21 @@ async function recheckCurrent(){
   const pid = p.id;
   checking = true; setCheckingVisual(); showThinking('Challenger is reading the plan…');
   let res;
-  try{ res = await runPass(p); }catch(err){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+  if(NET.ok){
+    try{
+      const r = await serverRecheck(pid);
+      replacePlan(r.plan);
+      res = { added: r.added || [], aiError: r.aiError || null };
+    }catch(err){
+      try{ res = await runPass(plan()); save(); }catch(e2){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+    }
+  } else {
+    try{ res = await runPass(p); }catch(err){ res = { added: [], aiError: (err && err.message) || 'Check failed' }; }
+    save();
+  }
   checking = false; hideThinking();
-  save(); renderSidebarList();
+  markFreshAdded(res.added);
+  renderSidebarList();
   const stillHere = S.plans.some(x => x.id === pid);
   if(S.ui.view === 'plan' && S.ui.planId === pid && stillHere){
     renderTopbar(); renderStagePlan({ animate: false, keepScroll: true }); renderInspector(); syncSelection();
@@ -1503,15 +1835,28 @@ async function recheckCurrent(){
 async function runPassInbox(){
   if(checking) return;
   checking = true; setCheckingVisual();
-  const jobs = S.plans.map(p => runPass(p).then(r => ({ p: p, r: r })).catch(e => ({ p: p, r: { added: [], aiError: (e && e.message) || 'Check failed' } })));
-  const results = await Promise.all(jobs);
-  checking = false;
   let total = 0; const errors = [];
-  results.forEach(x => { total += x.r.added.length; if(x.r.aiError) errors.push(x.r.aiError); });
-  save(); renderSidebarList(); renderTopbar(); renderStageInbox({ keep: true });
+  if(NET.ok){
+    await flushServer();
+    for(const p of S.plans.slice()){
+      try{
+        const r = await serverRecheck(p.id);
+        replacePlan(r.plan);
+        total += (r.added || []).length;
+        if(r.aiError) errors.push(r.aiError);
+      }catch(e){ errors.push(String((e && e.message) || e)); }
+    }
+  } else {
+    const jobs = S.plans.map(p => runPass(p).then(r => ({ p: p, r: r })).catch(e => ({ p: p, r: { added: [], aiError: (e && e.message) || 'Check failed' } })));
+    const results = await Promise.all(jobs);
+    results.forEach(x => { total += x.r.added.length; if(x.r.aiError) errors.push(x.r.aiError); });
+    save();
+  }
+  checking = false;
+  renderSidebarList(); renderTopbar(); renderStageInbox({ keep: true });
   if(total) toast(total + ' new thing' + (total === 1 ? '' : 's') + ' to check.');
   else if(errors.length) toast('AI check failed: ' + String(errors[0]).slice(0, 110));
-  else if(!S.settings.apiKey) toast('Nothing new from the built-in checks. Add a DeepSeek key in Settings for AI checks.');
+  else if(!aiAvailable()) toast('Nothing new from the built-in checks. Connect the server or add a DeepSeek key in Settings for AI checks.');
   else toast('Nothing new — every plan is quiet.');
 }
 
@@ -1573,7 +1918,7 @@ function openFinding(fid){
   renderStagePlan({ animate: true, scrollTop: 0 });
   let sel = null;
   if(f.targetType === 'intent') sel = { type: 'intent' };
-  else if(f.targetType === 'decision' && findDecision(p, f.targetId)) sel = { type: 'decision', id: f.targetId };
+  else if((f.targetType === 'decision' || f.targetType === 'option') && findDecision(p, f.targetId)) sel = { type: 'decision', id: f.targetId };
   else if(f.targetType === 'branch' && p.branches.some(b => b.id === f.targetId)) sel = { type: 'branch', id: f.targetId };
   selection = sel || { type: 'intent' };
   syncSelection(); renderInspector();
@@ -1597,14 +1942,14 @@ function openPlan(id){
   closeSidebar(); closeMenu(); closePlanMenu(); closeSheet();
   renderSidebarList(); renderTopbar();
   renderStagePlan({ animate: true, scrollTop: 0 });
-  syncSelection(); renderInspector();
+  syncSelection(); renderInspector(); syncHash();
 }
 function openInbox(){
   S.ui.view = 'inbox'; selection = null; draft = null; save();
   closeSidebar(); closeMenu(); closePlanMenu();
   renderSidebarList(); renderTopbar();
   renderStageInbox();
-  syncSelection(); renderInspector();
+  syncSelection(); renderInspector(); syncHash();
 }
 function askDeletePlan(){
   closePlanMenu();
@@ -1631,8 +1976,8 @@ function confirmDeletePlan(){
 /* ── modals ────────────────────────────── */
 function openModal(kind){
   if(kind === 'newPlan') modalState = { kind: 'newPlan', title: '', need: '', limits: '' };
-  else if(kind === 'settings') modalState = { kind: 'settings', key: '', model: S.settings.model || DEFAULT_MODEL, keep: !!S.settings.apiKey, cleared: false, status: null, testBusy: false };
-  else if(kind === 'session') modalState = { kind: 'session', text: '', lang: 'English', length: 'short', files: [], busy: false, error: '' };
+  else if(kind === 'settings') modalState = { kind: 'settings', key: '', model: S.settings.model || DEFAULT_MODEL, keep: !!S.settings.apiKey, cleared: false, status: null, testBusy: false, serverUrl: S.settings.serverUrl || '', serverBusy: false, serverStatus: null };
+  else if(kind === 'session') modalState = { kind: 'session', tab: (NET.ok ? 'sessions' : 'paste'), text: '', lang: 'English', length: 'short', files: [], busy: false, error: '', clusters: null, candBusy: false, candError: '', picked: null, selected: {}, manualOpen: false, sessionList: null, listBusy: false, sQuery: '' };
   else if(kind === 'reset') modalState = { kind: 'reset' };
   else if(kind === 'about') modalState = { kind: 'about' };
   else return;
@@ -1671,46 +2016,39 @@ function renderModal(){
     const st = modalState;
     const placeholder = st.keep ? '•••••••• saved — paste a new key to replace' : 'sk-...';
     const status = st.status ? ('<span id="settingsStatus" class="' + (st.status.ok ? 'ok' : '') + '">' + esc(st.status.msg) + '</span>') : '<span id="settingsStatus"></span>';
+    const srvLine = st.serverStatus
+      ? '<span class="' + (st.serverStatus.ok ? 'ok' : '') + '">' + esc(st.serverStatus.msg) + '</span>'
+      : (NET.ok ? 'Connected to ' + esc(NET.base) + (NET.ai ? ' — AI ready.' : ' — no DeepSeek key on the server.') : 'Not connected — plans stay in this browser.');
     html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Settings">' +
       '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
       '<div class="m-eyebrow">' + ic('sparkle') + '<span>Settings</span></div>' +
-      '<h2>AI settings</h2>' +
-      '<p class="lead">The Challenger and “Draft from a session” use DeepSeek. Your key stays in this browser and is sent only to api.deepseek.com.</p>' +
-      '<div class="field"><label>DeepSeek API key</label>' +
+      '<h2>Server &amp; AI</h2>' +
+      '<p class="lead">' + (NET.ok
+        ? 'Connected to your Living Plans server. The Challenger and session drafts run there — no key is needed in this browser.'
+        : 'Without a server, the Challenger and drafts call DeepSeek directly from this browser. Your key stays here and is sent only to api.deepseek.com.') + '</p>' +
+      '<div class="field"><label>Living Plans server <span class="opt">optional</span></label>' +
+        '<div class="formrow"><input class="input" data-mf="serverUrl" value="' + esc(st.serverUrl || '') + '" placeholder="http://100.127.94.46:8790" autocomplete="off" spellcheck="false">' +
+        '<button class="btn sm" data-act="connectServer"' + (st.serverBusy ? ' disabled' : '') + '>' + (st.serverBusy ? 'Checking…' : 'Connect') + '</button>' +
+        (NET.ok && S.settings.serverUrl ? '<button class="btn sm" data-act="disconnectServer">Disconnect</button>' : '') + '</div>' +
+        '<div class="hintline" id="serverStatusLine">' + srvLine + '</div>' +
+      '</div>' +
+      '<div class="field"><label>DeepSeek API key <span class="opt">when no server is connected</span></label>' +
         '<div class="formrow"><input class="input" type="password" data-mf="key" value="' + esc(st.key) + '" placeholder="' + esc(placeholder) + '" autocomplete="off" spellcheck="false">' +
         (st.keep ? '<button class="btn sm" data-act="clearKey">Remove</button>' : '') + '</div>' +
         '<div class="hintline">' + (st.keep ? 'A key is saved in this browser.' : (st.cleared ? 'The saved key will be removed when you save.' : 'No key saved yet.')) + '</div>' +
       '</div>' +
-      '<div class="field"><label>Model</label><select class="input" data-mf="model">' + selectOptions(MODELS.map(m => ({ value: m.id, label: m.label })), st.model) + '</select></div>' +
+      '<div class="field"><label>Model <span class="opt">for both paths</span></label><select class="input" data-mf="model">' + selectOptions(MODELS.map(m => ({ value: m.id, label: m.label })), st.model) + '</select></div>' +
       '<div class="seterr" id="settingsStatusWrap">' + status + '</div>' +
       '<div class="m-foot"><div class="foot-left"><button class="btn" data-act="testKey" id="testKeyBtn"' + (st.testBusy ? ' disabled' : '') + '>' + (st.testBusy ? 'Testing…' : 'Test key') + '</button></div><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="saveSettings">Save</button></div>' +
     '</div>';
   } else if(k === 'session'){
-    const st = modalState;
-    const noKey = !S.settings.apiKey;
-    const filesLabel = st.files.length ? (st.files.length + ' file' + (st.files.length === 1 ? '' : 's') + ' added') : 'or add .txt, .md, .json or .jsonl files';
-    html = '<div class="modal wide" role="dialog" aria-modal="true" aria-label="Draft from a session">' +
-      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
-      '<div class="m-eyebrow">' + ic('sparkle') + '<span>From a session</span></div>' +
-      '<h2>Turn a session into a plan.</h2>' +
-      '<p class="lead">Paste one or more Hermes sessions. The Challenger finds the goal, the choices, what you ignored, and the paths you closed.</p>' +
-      (noKey ? '<div class="notice"><span>Add a DeepSeek key first — it takes a few seconds.</span><button class="linkbtn" data-act="openSettingsFromSession">Open settings</button></div>' : '') +
-      '<div class="field"><label>Session text</label><textarea class="input mono" id="sessionText" data-mf="text" rows="9" placeholder="Paste a session here — or add a file below.">' + esc(st.text) + '</textarea>' +
-        '<div class="file-row"><button class="btn sm" data-act="pickSessionFiles">Add files…</button><span class="hintline" id="sessionFilesLabel">' + esc(filesLabel) + '</span></div>' +
-      '</div>' +
-      '<div class="two-col">' +
-        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
-        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
-      '</div>' +
-      '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>' +
-      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" id="draftBtn" data-act="draftFromSession"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Reading the session…' : 'Draft the plan') + '</button></div>' +
-    '</div>';
+    html = sessionModalHTML(modalState);
   } else if(k === 'reset'){
     html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Restore example plans">' +
       '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
       '<div class="m-eyebrow">' + ic('sparkle') + '<span>Example plans</span></div>' +
       '<h2>Restore the example plans?</h2>' +
-      '<p class="lead">This replaces the plans saved in this browser with the three example plans. Your AI settings stay as they are.</p>' +
+      '<p class="lead">This replaces your plans with the four example plans. Your AI and server settings stay as they are.</p>' +
       '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="confirmReset">Restore examples</button></div>' +
     '</div>';
   } else if(k === 'about'){
@@ -1720,8 +2058,8 @@ function renderModal(){
       '<h2>One goal. Every choice. Nothing lost.</h2>' +
       '<div class="about">' +
         '<p><b>What this is.</b> A goal at the top, the choices you made down the middle, the options you ignored on each card, and every closed path with its reason. The Challenger flags only what could change a choice.</p>' +
-        '<p><b>What runs where.</b> Everything is saved in this browser. With your DeepSeek key in Settings, the Challenger and “Draft from a session” call api.deepseek.com directly from this page. Without a key, the built-in checks still run.</p>' +
-        '<p><b>Demo data.</b> The three example plans are samples. Restore them any time from the menu.</p>' +
+        '<p><b>What runs where.</b> Served by your Living Plans server, plans, sessions and AI live on the VPS — the same plans from every device. Opened as a single file, plans stay in this browser and your DeepSeek key, set in Settings, is called directly from this page.</p>' +
+        '<p><b>Demo data.</b> The four example plans are samples. Restore them any time from the menu.</p>' +
       '</div>' +
       '<div class="m-foot"><button class="btn" data-act="exportPlans">Export JSON</button><button class="btn primary" data-act="closeModal">Close</button></div>' +
     '</div>';
@@ -1763,12 +2101,12 @@ function confirmReset(){
   selection = null; draft = null; checking = false;
   closeModalHard(); closeSheet(); closeMenu(); closePlanMenu(); closeSidebar();
   const s = $('#search'); if(s) s.value = '';
-  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
+  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector(); syncHash();
   toast('Example plans restored.');
 }
 function exportPlans(){
   closeMenu(); closePlanMenu();
-  const data = { app: 'living-plans', version: 2, exportedAt: nowISO(), plans: S.plans };
+  const data = { app: 'living-plans', version: 3, exportedAt: nowISO(), plans: S.plans };
   try{
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -1815,11 +2153,45 @@ function saveSettings(){
   let key = S.settings.apiKey || '';
   if(modalState.cleared) key = '';
   else if(modalState.key.trim()) key = modalState.key.trim();
-  S.settings = { apiKey: key, model: model };
-  save();
+  const serverUrl = (modalState.serverUrl || '').trim().replace(/\/+$/, '');
+  S.settings = { apiKey: key, model: model, serverUrl: serverUrl };
+  saveLocal();
   if(pendingSession){ modalState = pendingSession; pendingSession = null; renderModal(); toast('Settings saved.'); return; }
   closeModalHard();
-  toast(key ? 'Settings saved.' : 'Settings saved — no AI key.');
+  toast('Settings saved.' + (NET.ok ? ' Connected to your server.' : (key ? ' AI key saved in this browser.' : '')));
+}
+async function connectServer(){
+  if(!modalState || modalState.kind !== 'settings' || modalState.serverBusy) return;
+  let url = (modalState.serverUrl || '').trim().replace(/\/+$/, '');
+  if(!url && (location.protocol === 'http:' || location.protocol === 'https:')) url = location.origin;
+  if(!url){ modalState.serverStatus = { ok: false, msg: 'Enter a server URL, e.g. http://100.127.94.46:8790' }; renderModal(); return; }
+  modalState.serverBusy = true; modalState.serverStatus = { ok: true, msg: 'Checking ' + url + '…' }; renderModal();
+  const h = await probeServer(url);
+  modalState.serverBusy = false;
+  if(!h){
+    modalState.serverStatus = { ok: false, msg: 'No Living Plans server answered at that address.' };
+    renderModal(); return;
+  }
+  S.settings.serverUrl = url; saveLocal();
+  NET = { ok: true, base: url, ai: !!h.ai, model: h.model || '', version: h.version || '', error: '' };
+  SYNC.last = {}; SYNC.dirty = false;
+  await pullServerPlans();
+  startPolling();
+  modalState.serverStatus = { ok: true, msg: 'Connected — ' + (h.plans || 0) + ' plan' + ((h.plans || 0) === 1 ? '' : 's') + ', AI ' + (h.ai ? 'ready.' : 'has no DeepSeek key.') };
+  syncServerFooter(); rerenderAll(); renderModal();
+  toast('Connected to your Living Plans server.');
+}
+function disconnectServer(){
+  if(location.origin === NET.base && location.protocol.indexOf('http') === 0){
+    toast('This page is served by the server — disconnect only works on a saved server URL.');
+    return;
+  }
+  S.settings.serverUrl = ''; saveLocal();
+  NET = { ok: false, base: '', ai: false, model: '', version: '', error: '' };
+  SYNC.last = {}; SYNC.dirty = false;
+  if(modalState && modalState.kind === 'settings'){ modalState.serverUrl = ''; modalState.serverStatus = { ok: true, msg: 'Disconnected — plans stay in this browser.' }; renderModal(); }
+  syncServerFooter(); rerenderAll();
+  toast('Disconnected from the server.');
 }
 
 /* ── session → plan ────────────────────── */
@@ -1827,11 +2199,15 @@ function openSessionModal(){
   closeSidebar(); closeMenu();
   pendingSession = null;
   openModal('session');
+  if(modalState && modalState.kind === 'session' && modalState.tab === 'sessions' && !modalState.clusters && !modalState.candBusy) loadCandidates(false);
 }
 function setSessionBusy(b){
   if(modalState && modalState.kind === 'session') modalState.busy = !!b;
   const btn = $('#draftBtn');
-  if(btn){ btn.disabled = !!b; btn.textContent = b ? 'Reading the session…' : 'Draft the plan'; }
+  if(btn){
+    btn.disabled = !!b;
+    btn.textContent = b ? (modalState && modalState.tab === 'sessions' ? 'Reading the sessions…' : 'Reading the session…') : 'Draft the plan';
+  }
 }
 function setSessionError(msg){
   if(modalState && modalState.kind === 'session') modalState.error = msg || '';
@@ -1842,51 +2218,213 @@ function updateSessionFilesLabel(){
   const files = modalState.files || [];
   lbl.textContent = files.length ? (files.length + ' file' + (files.length === 1 ? '' : 's') + ' added') : 'or add .txt, .md, .json or .jsonl files';
 }
+function pickedSessionIds(){
+  const st = modalState; if(!st) return [];
+  if(st.picked && st.picked.type === 'cluster' && st.clusters) return ((st.clusters[st.picked.ix] || {}).sessions || []).slice();
+  if(st.picked && st.picked.type === 'manual') return Object.keys(st.selected || {}).filter(id => st.selected[id]);
+  return [];
+}
+function sessionTab(tab){
+  if(!modalState || modalState.kind !== 'session') return;
+  modalState.tab = tab === 'paste' ? 'paste' : 'sessions'; modalState.error = '';
+  renderModal();
+  if(modalState.tab === 'sessions' && !modalState.clusters && !modalState.candBusy) loadCandidates(false);
+  if(modalState.tab === 'sessions' && modalState.manualOpen && !modalState.sessionList) loadSessions();
+}
+async function loadCandidates(refresh){
+  if(!modalState || modalState.kind !== 'session' || modalState.candBusy) return;
+  const st = modalState;
+  st.candBusy = true; st.candError = ''; renderModal();
+  try{
+    const res = await apiCall('/api/sessions/candidates', { refresh: !!refresh }, { timeout: 60000 });
+    st.candBusy = false;
+    st.clusters = Array.isArray(res.clusters) ? res.clusters : [];
+    if(res.error) st.candError = String(res.error);
+    if(!st.picked && st.clusters.length) st.picked = { type: 'cluster', ix: 0 };
+  }catch(err){
+    st.candBusy = false;
+    st.candError = String((err && err.message) || 'Could not read your sessions.');
+  }
+  if(modalState === st) renderModal();
+}
+function pickCluster(ix){
+  if(!modalState || modalState.kind !== 'session' || !modalState.clusters) return;
+  modalState.picked = { type: 'cluster', ix: ix };
+  renderModal();
+}
+function openManual(){
+  if(!modalState || modalState.kind !== 'session') return;
+  modalState.manualOpen = true;
+  renderModal();
+  if(!modalState.sessionList && !modalState.listBusy) loadSessions();
+  setTimeout(() => { const el = $('#sessionSearch'); if(el) el.focus(); }, 60);
+}
+async function loadSessions(){
+  if(!modalState || modalState.kind !== 'session' || modalState.listBusy) return;
+  const st = modalState;
+  st.listBusy = true; renderModal();
+  try{
+    const res = await apiCall('/api/sessions/list', { query: st.sQuery || '', limit: 80 }, { timeout: 30000 });
+    st.sessionList = Array.isArray(res.sessions) ? res.sessions : [];
+  }catch(err){
+    st.sessionList = [];
+    st.error = String((err && err.message) || 'Could not load sessions.');
+  }
+  st.listBusy = false;
+  if(modalState === st) renderModal();
+}
+function toggleSession(id){
+  if(!modalState || modalState.kind !== 'session') return;
+  const st = modalState;
+  st.selected = st.selected || {};
+  if(st.selected[id]) delete st.selected[id]; else st.selected[id] = true;
+  const any = Object.keys(st.selected).some(k => st.selected[k]);
+  st.picked = any ? { type: 'manual' } : null;
+  renderModal();
+}
+async function draftFromSessions(){
+  if(!modalState || modalState.kind !== 'session' || modalState.busy) return;
+  const st = modalState;
+  const ids = pickedSessionIds();
+  if(!ids.length){ st.error = 'Pick a group or choose at least one session.'; renderModal(); return; }
+  st.error = ''; setSessionBusy(true);
+  try{
+    const res = await apiCall('/api/ai/draft', { sessionIds: ids, language: st.lang || 'English', length: st.length || 'short' }, { timeout: 200000 });
+    adoptNewPlan(res.plan);
+  }catch(err){
+    setSessionBusy(false);
+    setSessionError(String((err && err.message) || 'Could not draft the plan.').slice(0, 200));
+  }
+}
 async function draftFromSession(){
   if(!modalState || modalState.kind !== 'session' || modalState.busy) return;
   const st = modalState;
-  if(!S.settings.apiKey){ setSessionError('Add your DeepSeek key in Settings first.'); return; }
   const raw = (st.text || '').trim();
   if(raw.length < 40){ setSessionError('Paste a session or add a file first.'); return; }
+  if(!NET.ok && !S.settings.apiKey){ setSessionError('Add your DeepSeek key in Settings first.'); return; }
   setSessionError(''); setSessionBusy(true);
   try{
-    const compact = compactSessionText(raw);
-    const trimmed = trimSession(compact, SESSION_MAX);
-    const sys = [
-      'You turn raw session transcripts into a "Living Plan": one goal plus a tree of choices.',
-      'Write in plain, everyday ' + (st.lang || 'English') + '. No jargon, no filler, no hype.',
-      'Extract only choices that are really in the transcript; never invent facts. Leave out anything unclear.',
-      'Shape of the JSON:',
-      '- "title": plan name, max 6 words. Example: "AI bots for small businesses".',
-      '- "goal": one sentence, the outcome the person wants. Max 160 characters.',
-      '- "limits": 0 to 4 hard limits only (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
-      '- "decisions": the main path, in time order. ' + (st.length === 'detailed' ? 'Target 6 to 9 decisions.' : 'Keep it short: 3 to 5 decisions.') + ' Each decision is an object:',
-      '    "title": 2 to 6 words starting with a verb, max 60 characters. Example: "Use WhatsApp, not Telegram".',
-      '    "why": ONE plain sentence, max 90 characters, ideally a short single line. The real reason.',
-      '    "detail": optional 1 or 2 sentences, max 320 characters, extra context for the inspector.',
-      '    "assumptions": 0 to 3 short strings, max 90 characters each.',
-      '    "notChosen": 0 to 3 one-off options rejected at this step: {"text": max 50 chars, "why": max 80 chars}.',
-      '- "branches": 0 to 3 alternative paths. If the transcript describes a route that was tried and stopped, or a parallel route they considered, put it here: status "closed" with the reason, or "open". Each is an object:',
-      '    "name": max 40 characters. "forkAfter": the 1-based number of the main decision it forks from.',
-      '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters.',
-      '    "decisions": 1 to 3 decisions, same shape as above.',
-      'If the transcript has no clear choice, still return the best goal and at least one decision.',
-      'Reply with JSON only.'
-    ].join('\n');
-    const usr = 'Length: ' + (st.length || 'short') + '. Language: ' + (st.lang || 'English') + '.\nExtract the Living Plan from these session(s):\n<<<SESSION\n' + trimmed + '\nSESSION>>>';
-    const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], { json: true, temperature: 0.4, max_tokens: 3200, timeout: 150000 });
-    const np = buildPlanFromAI(out);
-    S.plans.unshift(np);
-    S.ui.view = 'plan'; S.ui.planId = np.id; S.ui.query = ''; selection = null; draft = null;
-    save(); closeModalHard();
-    const s = $('#search'); if(s) s.value = '';
-    renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
-    toast('Plan drafted — click any choice to fix it. Recheck lets the Challenger review it.');
+    let np;
+    if(NET.ok){
+      const res = await apiCall('/api/ai/draft-text', { text: raw, language: st.lang || 'English', length: st.length || 'short' }, { timeout: 200000 });
+      np = res.plan;
+    } else {
+      const compact = compactSessionText(raw);
+      const trimmed = trimSession(compact, SESSION_MAX);
+      const sys = [
+        'You turn raw session transcripts into a "Living Plan": one goal plus a tree of choices.',
+        'Write in plain, everyday ' + (st.lang || 'English') + '. No jargon, no filler, no hype.',
+        'Extract only choices that are really in the transcript; never invent facts. Leave out anything unclear.',
+        'Shape of the JSON:',
+        '- "title": plan name, max 6 words. Example: "AI bots for small businesses".',
+        '- "goal": one sentence, the outcome the person wants. Max 160 characters.',
+        '- "limits": 0 to 4 hard limits only (budget, time, things they refuse to do). Max 60 characters each. Never turn a decision into a limit.',
+        '- "decisions": the main path, in time order. ' + (st.length === 'detailed' ? 'Target 6 to 9 decisions.' : 'Keep it short: 3 to 5 decisions.') + ' Each decision is an object:',
+        '    "title": 2 to 6 words starting with a verb, max 60 characters. Example: "Use WhatsApp, not Telegram".',
+        '    "why": ONE plain sentence, max 90 characters, ideally a short single line. The real reason.',
+        '    "detail": optional 1 or 2 sentences, max 320 characters, extra context for the inspector.',
+        '    "assumptions": 0 to 3 short strings, max 90 characters each.',
+        '    "notChosen": 0 to 3 one-off options rejected at this step: {"text": max 50 chars, "why": max 80 chars}.',
+        '- "branches": 0 to 3 alternative paths. If the transcript describes a route that was tried and stopped, or a parallel route they considered, put it here: status "closed" with the reason, or "open". Each is an object:',
+        '    "name": max 40 characters. "forkAfter": the 1-based number of the main decision it forks from.',
+        '    "status": "open" or "closed". "closedReason": required when closed, max 140 characters.',
+        '    "decisions": 1 to 3 decisions, same shape as above.',
+        'If the transcript has no clear choice, still return the best goal and at least one decision.',
+        'Reply with JSON only.'
+      ].join('\n');
+      const usr = 'Length: ' + (st.length || 'short') + '. Language: ' + (st.lang || 'English') + '.\nExtract the Living Plan from these session(s):\n<<<SESSION\n' + trimmed + '\nSESSION>>>';
+      const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: usr }], { json: true, temperature: 0.4, max_tokens: 3200, timeout: 150000 });
+      np = buildPlanFromAI(out);
+    }
+    adoptNewPlan(np);
   }catch(err){
     setSessionBusy(false);
     setSessionError(String((err && err.message) || 'Could not draft the plan.').slice(0, 180));
   }
 }
+function sessionModalHTML(st){
+  const server = NET.ok;
+  const useServer = server && st.tab === 'sessions';
+  const tabs = server ? '<div class="tabs">' +
+      '<button class="tab' + (st.tab === 'sessions' ? ' on' : '') + '" data-act="sessionTab" data-tab="sessions">' + ic('sparkle') + ' From your sessions</button>' +
+      '<button class="tab' + (st.tab === 'paste' ? ' on' : '') + '" data-act="sessionTab" data-tab="paste">Paste text</button>' +
+    '</div>' : '';
+  let body = '';
+  if(useServer){
+    const clusters = st.clusters;
+    let clHTML;
+    if(st.candBusy && !clusters){
+      clHTML = '<div class="skeleton"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div><p class="hintline">Reading your recent sessions — finding the ones where you weighed a choice…</p>';
+    } else if(st.candError && !(clusters && clusters.length)){
+      clHTML = '<div class="notice"><span>' + esc(st.candError) + '</span><button class="linkbtn" data-act="loadCandidates">Try again</button></div>';
+    } else if(clusters && clusters.length){
+      clHTML = '<div class="clusters">' + clusters.map((c, i) => {
+        const picked = st.picked && st.picked.type === 'cluster' && st.picked.ix === i;
+        return '<button class="cluster' + (picked ? ' picked' : '') + '" data-act="pickCluster" data-ix="' + i + '">' +
+          '<span class="cc-radio"></span>' +
+          '<span class="cc-body">' +
+            '<span class="cc-head"><span class="cc-title">' + esc(c.title) + '</span><span class="cc-conf ' + esc(c.confidence || 'medium') + '">' + esc(c.confidence || 'medium') + '</span></span>' +
+            (c.why ? '<span class="cc-why">' + esc(c.why) + '</span>' : '') +
+            '<span class="cc-meta">' + c.sessions.length + ' session' + (c.sessions.length === 1 ? '' : 's') + ' · ' + c.messageCount + ' messages</span>' +
+            '<span class="cc-sess">' + (c.sessionTitles || []).map(t => '“' + esc(t) + '”').join(' · ') + '</span>' +
+          '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="clusters-foot"><button class="linkbtn" data-act="loadCandidates" data-refresh="1">Look again</button><span class="hintline">Only sessions where a choice was weighed are listed.</span></div>';
+    } else {
+      clHTML = '<p class="quiet">No clear decision-making conversations in your recent sessions. Pick sessions yourself below.</p>';
+    }
+    let man;
+    if(st.manualOpen){
+      const list = st.sessionList || [];
+      man = '<div class="manual">' +
+        '<div class="manual-bar"><input class="input" id="sessionSearch" data-mf="sQuery" value="' + esc(st.sQuery || '') + '" placeholder="Filter sessions by name" autocomplete="off"><button class="btn sm" data-act="loadSessions" data-refresh="1">Search</button></div>' +
+        (st.listBusy && !list.length ? '<div class="skeleton"><div class="sk"></div><div class="sk"></div></div>' :
+          (list.length ? '<div class="session-list">' + list.map(s => {
+            const on = !!st.selected[s.id];
+            return '<button class="session-row' + (on ? ' on' : '') + '" data-act="toggleSession" data-id="' + esc(s.id) + '">' +
+              '<span class="scheck">' + (on ? '✓' : '') + '</span>' +
+              '<span class="sbody"><span class="stitle">' + esc(s.title) + '</span>' +
+              '<span class="smeta">' + fmtDate(s.lastActivityAt || s.startedAt) + ' · ' + s.messageCount + ' messages' + (s.snippet ? ' · “' + esc(s.snippet.slice(0, 70)) + '…”' : '') + '</span></span></button>';
+          }).join('') + '</div>' : '<p class="quiet">No sessions match.</p>')) +
+      '</div>';
+    } else {
+      man = '<button class="linkbtn" data-act="openManual">Or pick sessions yourself →</button>';
+    }
+    body = '<div class="cand-wrap">' + clHTML + '</div>' +
+      '<div class="manual-wrap">' + man + '</div>' +
+      '<div class="two-col">' +
+        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
+        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
+      '</div>' +
+      '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>';
+  } else {
+    const noKey = !server && !S.settings.apiKey;
+    const filesLabel = st.files.length ? (st.files.length + ' file' + (st.files.length === 1 ? '' : 's') + ' added') : 'or add .txt, .md, .json or .jsonl files';
+    body = (noKey ? '<div class="notice"><span>Add a DeepSeek key first — it takes a few seconds.</span><button class="linkbtn" data-act="openSettingsFromSession">Open settings</button></div>' : '') +
+      '<div class="field"><label>Session text</label><textarea class="input mono" id="sessionText" data-mf="text" rows="9" placeholder="Paste a session here — or add a file below.">' + esc(st.text) + '</textarea>' +
+        '<div class="file-row"><button class="btn sm" data-act="pickSessionFiles">Add files…</button><span class="hintline" id="sessionFilesLabel">' + esc(filesLabel) + '</span></div>' +
+      '</div>' +
+      '<div class="two-col">' +
+        '<div class="field"><label>Language</label><select class="input" data-mf="lang">' + selectOptions([{ value: 'English', label: 'English' }, { value: 'Français', label: 'Français' }], st.lang) + '</select></div>' +
+        '<div class="field"><label>Length</label><select class="input" data-mf="length">' + selectOptions([{ value: 'short', label: 'Short — 3 to 5 decisions' }, { value: 'detailed', label: 'Detailed — 6 to 9 decisions' }], st.length) + '</select></div>' +
+      '</div>' +
+      '<div class="seterr" id="sessionError">' + esc(st.error || '') + '</div>';
+  }
+  const n = useServer ? pickedSessionIds().length : 0;
+  const canDraft = useServer ? n > 0 : true;
+  const btnLabel = st.busy ? (useServer ? 'Reading the sessions…' : 'Reading the session…') : (useServer && n > 0 ? 'Draft the plan · ' + n + ' session' + (n === 1 ? '' : 's') : 'Draft the plan');
+  return '<div class="modal wide" role="dialog" aria-modal="true" aria-label="Draft from sessions">' +
+    '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+    '<div class="m-eyebrow">' + ic('sparkle') + '<span>From your sessions</span></div>' +
+    '<h2>Turn sessions into a plan.</h2>' +
+    '<p class="lead">' + (server
+      ? 'Conversations where you weighed a choice — one or several. Pick what the Challenger found, or choose the sessions yourself.'
+      : 'Paste one or more Hermes sessions. The Challenger finds the goal, the choices, what you ignored, and the paths you closed.') + '</p>' +
+    tabs + body +
+    '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" id="draftBtn" data-act="' + (useServer ? 'draftFromSessions' : 'draftFromSession') + '"' + (st.busy || !canDraft ? ' disabled' : '') + '>' + esc(btnLabel) + '</button></div>' +
+  '</div>';
+}
+
 function buildPlanFromAI(o){
   o = (o && typeof o === 'object') ? o : {};
   const mk = (raw) => {
@@ -1971,6 +2509,16 @@ document.addEventListener('click', function(e){
     case 'openPlan': openPlan(t.dataset.id); break;
     case 'openNewPlan': closeSidebar(); closeMenu(); openModal('newPlan'); break;
     case 'openSession': openSessionModal(); break;
+    case 'sessionTab': sessionTab(t.dataset.tab); break;
+    case 'pickCluster': pickCluster(+t.dataset.ix); break;
+    case 'loadCandidates': loadCandidates(!!t.dataset.refresh); break;
+    case 'openManual': openManual(); break;
+    case 'loadSessions': loadSessions(); break;
+    case 'toggleSession': toggleSession(t.dataset.id); break;
+    case 'draftFromSessions': draftFromSessions(); break;
+    case 'connectServer': connectServer(); break;
+    case 'disconnectServer': disconnectServer(); break;
+    case 'branchFromNode': selection = { type: 'decision', id: t.dataset.id }; draft = null; syncSelection(); startNewBranch(); break;
     case 'toggleSidebar': sidebarOpen = !sidebarOpen; $('#sidebar').classList.toggle('open', sidebarOpen); $('#sidebarScrim').classList.toggle('open', sidebarOpen); break;
     case 'closeSidebar': closeSidebar(); break;
     case 'toggleMenu': menuOpen = !menuOpen; $('#sideMenu').classList.toggle('open', menuOpen); break;
@@ -2041,6 +2589,7 @@ document.addEventListener('keydown', function(e){
     if(selection){ closeInspector(); return; }
     return;
   }
+  if(e.key === 'Enter' && e.target && e.target.id === 'sessionSearch'){ e.preventDefault(); loadSessions(); return; }
   if(e.key === 'Enter' || e.key === ' '){
     const tag = (e.target.tagName || '').toUpperCase();
     if(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag)) return;
@@ -2100,13 +2649,23 @@ if(window.ResizeObserver){
 /* ── boot ──────────────────────────────── */
 function boot(){
   const s = $('#search'); if(s) s.value = S.ui.query || '';
+  const mh = (location.hash || '').match(/^#\/plan\/([^/]+)/);
+  if(mh){
+    const id = decodeURIComponent(mh[1]);
+    if(S.plans.some(p => p.id === id)){ S.ui.view = 'plan'; S.ui.planId = id; }
+    else pendingHashPlan = id;
+  }
+  if(location.hash === '#/inbox') S.ui.view = 'inbox';
   if(!['plan', 'inbox'].includes(S.ui.view)) S.ui.view = 'plan';
-  if(S.ui.view === 'plan' && !plan()) S.ui.view = 'plan';
-  renderSidebarList(); renderTopbar();
+  if(S.ui.view === 'plan' && !plan() && S.plans.length) S.ui.view = 'inbox';
+  S.plans.forEach(p => p.findings.forEach(f => { if(f.state === 'open' && daysSince(f.raisedAt) < 1.5) FRESH.add(f.id); }));
+  setTimeout(() => { FRESH.clear(); }, 7000);
+  renderSidebarList(); renderTopbar(); syncServerFooter();
   if(S.ui.view === 'inbox') renderStageInbox();
   else renderStagePlan({ animate: true, scrollTop: 0 });
   syncSelection(); renderInspector();
   window.__booted = true;
+  initServer().catch(function(){});
 }
 if(document.fonts && document.fonts.ready){
   Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 700))]).then(boot).catch(boot);
