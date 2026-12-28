@@ -110,7 +110,12 @@ API the web app uses — no copy-paste.
 
 - DeepSeek calls disable deep thinking for structured tasks (`thinking: {"type": "disabled"}`) so
   findings and drafts come back fast and clean; the **session scan** enables it at high effort
-  (`thinking: enabled`, `reasoning_effort: high`) because it reads the whole history at once.
+  (`thinking: enabled`, `reasoning_effort: high`) because it reads the whole history at once. If a
+  high-reasoning answer ever comes back as broken JSON, the server tolerates newlines/trailing commas
+  and retries once with thinking off.
+- Drafts are always in plain English and uncapped in count (3 to 20 decisions, as many as the sessions hold) —
+  there are no Language or Length settings. The draft prompt is **owner-centric**: it records what you
+  decided or rejected in your own words, and ignores the assistant's process unless you adopted it.
 - A Challenger pass returns **0 to 2 findings**. "Nothing new" is a normal, quiet answer.
 - Findings carry `targetType`: `intent`, `decision`, `branch` or `option` (with a 0-based
   `optionIndex` on the decision).
