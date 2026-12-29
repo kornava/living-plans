@@ -504,7 +504,7 @@ def _draft_system():
         'Write in English, plain everyday words the owner will still recognise a month from now, from the owner\'s point of view. Ignore the assistant\'s own suggestions, process, tool runs, file names and code unless the owner adopted them.',
         'WHAT TO KEEP: merge duplicates and re-word them clearly; KEEP every choice the owner really made — 8, 15 or 25 decisions are all fine, there is no cap; drop chat, repeated restatements and assistant-only noise. Put them in time order. A decision is a choice the owner made or a position they clearly took; title it 2 to 7 words, verb-first when it is an action (e.g. "Use WhatsApp, not Telegram"). Context that is not a choice goes in "detail" of the decision it informed or is left out.',
         'SUPERSEDED CHOICES: when a later decision replaces an earlier one (a different host, a different model, a removed feature), keep ONLY the final choice and put the replaced one in its "notChosen" with why. Never keep both as steps. Drop temporary debugging, test runs and old states the owner has moved past.',
-        'SIZE: aim for a readable plan — for a long project typically 12 to 25 decisions; more only when the owner truly made more distinct choices.',
+        'SIZE: aim for a readable plan — for a long project typically 12 to 25 decisions, and NEVER more than 32; merge near-duplicates and minor tweaks into the decision they change.',
         'DEPENDENCIES — one flat list; each decision carries "after": 0 when it does not depend on an earlier CHOICE, or the 1-based number of the earlier decision whose OUTCOME it truly presupposes.',
         'The test for "after N": if the earlier decision had gone another way, would this decision still make sense? If yes, write 0. Do NOT force either way — a real plan mixes short chains (2-3 steps that truly build on each other, e.g. "Rent the shop" after "Choose the location", "Sign the works contract" after "Choose the architect") with many parallel choices. A plan with zero chains is fine when nothing truly depends; a chain of 3+ needs a real reason.',
         'NOT dependencies (write "after": 0): naming the app or product, buying a domain, choosing a host, publishing, opening an account, picking a font or a colour, adding any feature or fix — these hang off the goal or the decision to build the thing, never off another such choice. Two features, fixes or aspects of the same product are SIBLINGS.',
@@ -1174,20 +1174,61 @@ def _collect_candidates(parts):
                     "decisions": [{key: x.get(key) for key in ("title", "why", "detail", "assumptions", "notChosen")} for x in items],
                     "_src": label,
                 })
+    candidates = _dedupe_candidates(candidates)
     return candidates, dropped, errors
 
 
+_STOP = {"the", "and", "for", "with", "not", "use", "using", "from", "that", "this", "into", "its", "but", "one", "all", "are", "was", "has", "have"}
+
+
+def _dedupe_candidates(cands):
+    """Drop near-duplicate candidates (slice overlap + repeated themes); keep the richer copy."""
+    out, meta = [], []
+    for c in cands:
+        title = clean(c.get("title"), 120)
+        t = re.sub(r"[^a-z0-9à-ÿ ]+", " ", title.lower())
+        words = {w for w in t.split() if len(w) > 2 and w not in _STOP}
+        dup = -1
+        for i, (ot, ow) in enumerate(meta):
+            if t and t == ot:
+                dup = i
+                break
+            if words and ow:
+                inter = len(words & ow)
+                if inter / max(1, len(words | ow)) >= 0.62:
+                    dup = i
+                    break
+        if dup >= 0:
+            o = out[dup]
+            if len(c.get("why") or "") > len(o.get("why") or ""):
+                o["why"] = c.get("why")
+            if len(c.get("detail") or "") > len(o.get("detail") or ""):
+                o["detail"] = c.get("detail")
+            if (c.get("assumptions") or []) and not (o.get("assumptions") or []):
+                o["assumptions"] = c.get("assumptions")
+            continue
+        out.append(c)
+        meta.append((t, words))
+    return out
+
+
 def _synthesize_plan(candidates, dropped, meta):
-    payload = {"candidates": candidates[:220], "dropped": dropped[:30]}
-    usr = (meta + "\n\nCANDIDATE DECISIONS extracted from the sessions, in time order (label = session | date | index):\n"
-           + _trim(json.dumps(payload, ensure_ascii=False), 110000)
-           + "\n\nBuild ONE Living Plan from these candidates: merge duplicates, keep every real choice the owner made, "
-             "assign \"after\" with the dependency test, put dropped routes in \"branches\" (\"inferred\": true only when the owner never gave a reason). "
-             "Return the JSON.")
-    return deepseek([
-        {"role": "system", "content": _draft_system()},
-        {"role": "user", "content": usr},
-    ], json_mode=True, temperature=0.3, max_tokens=8000, timeout=240)
+    def attempt(cands, cap_note, max_tokens):
+        payload = {"candidates": cands, "dropped": dropped[:24]}
+        usr = (meta + "\n\nCANDIDATE DECISIONS extracted from the sessions, in time order (label = session | date | index):\n"
+               + _trim(json.dumps(payload, ensure_ascii=False), 110000)
+               + "\n\n" + cap_note
+               + " Build ONE Living Plan from these candidates: merge duplicates and near-duplicates hard, keep the most consequential real choices, "
+                 "assign \"after\" with the dependency test, put dropped routes in \"branches\" (\"inferred\": true only when the owner never gave a reason). "
+                 "Return the complete JSON now.")
+        return deepseek([
+            {"role": "system", "content": _draft_system()},
+            {"role": "user", "content": usr},
+        ], json_mode=True, temperature=0.3, max_tokens=max_tokens, timeout=240)
+    try:
+        return attempt(candidates[:140], "Return AT MOST 32 decisions — fewer is better when candidates overlap.", 8000)
+    except Exception:
+        return attempt(candidates[:70], "Return AT MOST 20 decisions and keep every string short — the JSON must be complete and valid.", 8000)
 
 
 def _draft_from_parts(parts, sources, meta, date=None):

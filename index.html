@@ -2777,9 +2777,9 @@ function applyMapScale(){
   const wrap = $('#mapWrap'), world = $('#mapWorld'), stage = $('#stage');
   if(!wrap || !world || !stage || !mapW || !mapH) return;
   const aw = Math.max(240, stage.clientWidth - 22), ah = Math.max(240, stage.clientHeight - 18);
-  const fit = Math.max(0.5, Math.min(1.06, Math.min(aw / mapW, ah / mapH)));
+  const fit = Math.max(0.3, Math.min(1.06, Math.min(aw / mapW, ah / mapH)));
   mapFit = fit;
-  const s = Math.max(0.4, Math.min(2.6, fit * mapZoom));
+  const s = Math.max(0.25, Math.min(2.6, fit * mapZoom));
   mapScale = s;
   world.style.transform = 'scale(' + s + ')';
   wrap.style.width = Math.round(mapW * s) + 'px';
