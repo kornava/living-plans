@@ -41,6 +41,17 @@ explains why. It stays quiet unless something could change a choice.
   that opens a new path pre-filled with that option. **Add a dependent step** at the end of a path
   adds the next step of a chain.
 - **Edit in place:** click a node to see why, what it assumes, what was rejected and its findings.
+  **Delete a decision** from its panel (Undo is offered right after). **Drag cards** to arrange the map;
+  **Tidy** puts them back.
+- **AI suggestions, kept temporary:** hover a card and press the wand buttons — one suggests the next
+  step on that path, the other suggests parallel choices from that decision. They appear as dashed
+  *suggestion* cards that are **not saved** until you press Keep (or Keep & edit); Keep all / Discard all
+  are on a bar above the map.
+- **Trace any line:** hover a card or a wire — its whole lineage lights up (where it comes from, where it
+  goes), the rest dims.
+- **Master plans:** in *New plan*, tick existing plans to link them under one goal. The master map shows
+  each linked plan as a coloured hub with its own tree; open a card and edit it there — the change lands
+  in that plan.
 - **Recheck with the Challenger** — the button inside a decision, a path or the goal checks **only
   that one** and shows the answer inline in the panel (no popup); the top-bar Recheck checks the whole
   plan. Resolve findings when they are settled.
@@ -102,8 +113,14 @@ API the web app uses — no copy-paste.
    Hermes session drafts · closed Obsidian Canvas), **GitHub Pages** forked at step 2 and
    **Server + Hermes plugin** forked at step 3. One rejected option ("A small server on the VPS")
    is flagged by the Challenger.
-2. **AI bots for small businesses** — 6 steps, 2 paths; its rejected *Telegram* option is flagged.
-3. **A slow trip to France in spring** · 4. **Run 5 km without stopping** — small plans.
+2. **Build the house in Sidi Ali Ben Aoun** — a real-life plan: the chain *architect → permit →
+   mason*, parallel choices around it (budget split, wall insulation, roof, solar water heater), a
+   closed design–build path with its stated reason, and an **inferred** closed bank-loan path (you
+   stopped asking about it and never said why).
+3. **Make a living from my own products** — a **master plan** linking *Build the Living Plans app* and
+   *AI bots for small businesses* into one view.
+4. **AI bots for small businesses** — 6 steps, 2 paths; its rejected *Telegram* option is flagged.
+5. **A slow trip to France in spring** · 6. **Run 5 km without stopping** — small plans.
 
 ## Files
 
@@ -128,6 +145,11 @@ API the web app uses — no copy-paste.
 - Drafts are always in plain English and uncapped in count (3 to 20 decisions, as many as the sessions hold) —
   there are no Language or Length settings. The draft prompt is **owner-centric**: it records what you
   decided or rejected in your own words, and ignores the assistant's process unless you adopted it.
+- **Sessions are read in full.** A draft reads up to 300k characters per session, cuts it into slices
+  and extracts the choices slice by slice (in parallel, cached), then merges them into one plan — so
+  choices buried late in a long session are no longer missed.
+- **Deleting a decision** keeps its following steps (they move up one) and re-forks any path that
+  forked from it; an emptied path goes with it; Undo restores everything.
 - **Drafts come out parallel, not chained.** The drafter lists every decision with its dependency
   (`after: 0` = independent — the usual case). Features or aspects of one product are siblings, not a
   chain. The app builds the tree: the main path is the one real chain, everything independent becomes

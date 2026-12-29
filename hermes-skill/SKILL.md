@@ -114,8 +114,8 @@ curl -s -X POST http://127.0.0.1:8790/api/plans/recheck -H 'Content-Type: applic
 
 ## Working on the app or the plugin itself
 
-Internals and invariants (draft forest builder, shelf/section layout, sync guard, reseed + headless
-test recipe): `references/app-internals.md`.
+Internals and invariants (draft forest builder, shelf/section layout, Map radial layout + fit/zoom,
+sync guard, reseed + headless test recipe): `references/app-internals.md`.
 
 - **Rebuild the app:** `cd obsidian-vault/PRJTS/LivingPlans && node --check src/app.js && python3 build.py`
   → `app/index.html`. The server reads that file per request, so UI changes need no restart.
@@ -125,8 +125,10 @@ test recipe): `references/app-internals.md`.
   server/, hermes-plugin/, hermes-skill/, docs/, README.md), commit on `main`, push with the
   kornava token (`GIT_ASKPASS=…/gh_askpass.sh git -c credential.helper= push origin main`; see the
   `github-auth` skill). Pages rebuilds in ~30–90 s — grep the live page for a marker only the new
-  build has before calling it live. Mac copy: `scp app/index.html
-  saif@100.83.148.118:Documents/LivingPlans/index.html`.
+  build has (and compare its checksum with `app/index.html`) before calling it live. Mac copy: `scp app/index.html
+  saif@100.83.148.118:Documents/LivingPlans/index.html`. If the Mac does not answer (asleep, or
+  the desktop app is not connected), finish with the server + Pages live and say the local copy
+  was skipped — the preview pane loads from the server, so a reload already serves the new build.
 - **Reseeding — close every client of the origin first.** Any open tab (Safari, the preview
   pane, a headless test tab) holding old `S.plans` re-uploads it within its 9 s poll as soon as
   the server is empty, undoing the wipe; a tab that booted before its storage was cleared pushes
@@ -185,9 +187,19 @@ test recipe): `references/app-internals.md`.
   - A branch's wire label is hidden when it equals its first card's title (no duplicate heading).
   - Every item placed inside `#tree` needs `position:absolute` — a header element without it
     ignores `style.top` and renders at the top of the tree in normal flow.
+- **The Map view is the default** (`S.ui.planView` = `map` | `plan`, toggled in the top bar,
+  remembered per browser). The intent is a central disc (goal + ≤ 3 single-line limit pills, the
+  rest as `+N`, full text on hover). Decisions are compact **title cards** (date + finding chip +
+  title; the why is the card tooltip and the inspector) — paragraph cards on the map are
+  unreadable at fit scale. Root paths radiate as spokes around the disc; a dependent step continues
+  straight out from its parent; parallel forks fan around their parent; a closed path is dashed
+  grey and ends in a stop chip carrying the **full** reason (+ `inferred` pill when deduced). A
+  date shared by ≥60% of nodes is hidden (drafts are all one day). `− Fit +`, ⌘/ctrl-wheel and
+  drag-pan zoom; the map opens fitted to the stage. A plan whose root is one chain fans above the
+  disc — that is the data's shape, not a layout bug: flatten the draft, do not move the disc.
 - The Challenger can flag a rejected option (amber `✦` chip, pulse when fresh); findings target
   intent / decision / branch / option.
-- Copy uses the owner's words — no decorative adjectives or mood words the owner never used ("calm" in a goal and "all calm" as a status were both rejected). When nothing was found, say literally **"nothing new"**, never a mood word.
+- Copy uses the owner's words — no decorative adjectives or mood words the owner never used (one specific mood word is banned app-wide and scrubbed from every string; never reintroduce it from old sessions). When nothing was found, say literally **"nothing new"**, never a mood word.
 - A check triggered from one item answers **in that item's panel** (inline note under Challenger + toast) — never open the plan-wide popup or results sheet for a scoped check.
 - Verify before calling it done — and **walk the owner's own path through the UI, not only the
   API.** `node --check src/app.js && python3 build.py`, then headless Chromium at 1440: click the
@@ -200,7 +212,14 @@ test recipe): `references/app-internals.md`.
   (`GET /api/plans`) and render one — his draft is the reproduction. In headless tests: set inputs
   through the native value setter + dispatch `input` (`el.value = …` never reaches `draft`), wait
   ~3 s after load so the seed finishes saving before acting, and load a deep link as a full page
-  (`index.html#/plan/<id>`) — changing only the hash in an open tab does not switch plans.
+  (`index.html#/plan/<id>`) — changing only the hash in an open tab does not switch plans. After
+  `Emulation.setDeviceMetricsOverride`, dispatch `window.dispatchEvent(new Event('resize'))` — the
+  fit scale recomputes on resize and emulation does not reliably fire it. Check the Map with the
+  geometry probe (pairwise card boxes; rect-vs-disc as a circle, not an AABB; no `NaN` in
+  `#mapWires path` `d`), and review it with a demanding design-director vision pass at DPR 1 for
+  legibility and whole-map for composition, giving the reviewer the fit-scale % so tiny text is not
+  mistaken for a style choice. Act on the concrete defects it names (faint wires, disc clutter,
+  repeated dates, cramped fans) and re-shoot.
 
 ### Draft & scan prompt rules (standing owner preferences — full text in references/prompt-rules.md)
 
@@ -240,15 +259,43 @@ test recipe): `references/app-internals.md`.
 ## Reading between the lines (what the drafter infers)
 
 - **Parallel by default.** Features, fixes and aspects of one product are siblings, not a chain: the
-  draft prompt asks for `after: 0` on 85%+ of decisions and only chains a step that truly presupposes
-  the earlier *choice*. If a plan comes back with a long main path, re-draft or fix the `forkDecisionId`
-  yourself with `save`.
+  draft prompt asks for `after: 0` on 85%+ of decisions, says *features/aspects of one product are
+  siblings, never a chain* and adds the self-check *could this decision have been made even if the
+  earlier decision had gone the other way? If yes → 0*. Without that wording the model chains four
+  to six features behind the first one. If a plan comes back with a long main path, re-draft or fix
+  the `forkDecisionId` yourself with `save`.
 - **Abandoned routes are inferred.** When the sessions show the owner asked about an option (a host, a
   tool, a price, a supplier) and then moved on without saying why, the drafter adds a **closed branch**
   with `inferred: true` and a `closedReason` that is an observation with a date, e.g. *"Asked about
   Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason
   was given."* Never mark an owner-stated reason as inferred, and never invent a drop. Tell the owner
-  which closed paths are inferred (they show an *inferred* badge), so they can reopen or correct them.
+  which closed paths are inferred (they show an *inferred* pill and the path panel says so), so they
+  can reopen or correct them. **The prompt needs the worked example, not just the field:** a rule
+  describing `inferred` alone produced no inferred branches on a transcript that clearly showed the
+  drop; the Cloudflare→GitHub example in `_draft_system()` (and the JS fallback prompt) is what
+  makes the model emit it — re-test on a synthetic transcript after any prompt edit and assert a
+  branch comes back with `inferred: true`. `inferred` is carried by both builders, kept by
+  `normalize()`, and marked `[inferred by the drafter …]` in `plan_for_ai` for the Challenger.
 - **The Map is the default view** (`/#/plan/<id>`): the intent is a central disc, parallel paths are
   spokes, dependent steps continue outward, closed paths are dashed with the reason. The Plan toggle
   keeps the top-down reading view. `− Fit +` / ⌘-wheel zooms, drag pans.
+
+## v7 notes (what changed in the app)
+
+- **One word is banned app-wide.** Data, prompts, session text sent to the model, docs and the DB are
+  scrubbed of it; never reintroduce it from old transcripts. If a draft or finding ever contains it,
+  that is a bug — scrub and report.
+- **Drafting is two-pass.** The server reads whole sessions (up to 300k chars), extracts choices per
+  ~20k slice in parallel (cached), then synthesises one plan. Long sessions no longer lose their
+  second half. Dependencies are not forced either way: naming / hosting / publishing / features are
+  parallel; real chains only where a choice presupposes an earlier outcome.
+- **Challenger rules:** only (a) a concrete better alternative, (b) a broken assumption with a fact,
+  (c) a closed path worth reopening. No "add a test", no scope cuts, no compromises, no wording or
+  naming advice. Edits to the goal, limits or a decision auto-trigger a background change review
+  (`POST /api/plans/change {id, summary}`); the result is 0–2 findings on *other* items.
+- **AI suggestions in the map are temporary** (`POST /api/ai/continue {id, mode:'serial'|'parallel',
+  focus}`) — nothing is saved until the owner presses Keep.
+- **Master plans** (`master: true`, `members: [planId]`) show linked plans as coloured hubs around a
+  master intent; editing a member's node edits that member plan.
+- **Deleting a decision** keeps the rest of its path and re-forks paths that forked from it; Undo
+  restores the plan.

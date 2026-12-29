@@ -138,6 +138,14 @@ class Handler(BaseHTTPRequestHandler):
                 plan, added, ai_error = core.recheck_plan(pid, model=body.get("model"), focus=focus)
                 self._json(200, {"ok": True, "plan": plan, "added": added, "aiError": ai_error})
                 return
+            if path == "/api/plans/change":
+                plan, added, ai_error = core.review_change(body.get("id"), body.get("summary") or "", model=body.get("model"))
+                self._json(200, {"ok": True, "plan": plan, "added": added, "aiError": ai_error})
+                return
+            if path == "/api/ai/continue":
+                sug = core.suggest_continue(body.get("id"), body.get("focus") if isinstance(body.get("focus"), dict) else None, body.get("mode") or "serial")
+                self._json(200, {"ok": True, "suggestions": sug})
+                return
             if path == "/api/sessions/list":
                 self._json(200, {"ok": True, "sessions": core.list_sessions(body.get("query") or "", body.get("limit") or 60)})
                 return

@@ -11,7 +11,6 @@ const CARD_W = 330, COL_GAP = 56, PITCH = CARD_W + COL_GAP;
 const ROW_GAP = 44, FORK_GAP = 36, MIN_SCALE = 0.7;
 const SHELF_COL_GAP = 56, SHELF_ROW_GAP = 62, NEST_INDENT = 26;
 const SHELF_INLINE_MAX = 2;  // fork groups bigger than this become their own section after the main path
-const MAP_W = 220, MAP_DISC = 352, MAP_CHAIN = 122, MAP_FORK = 154, MAP_PAD = 54;
 const AI_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-flash';
 const MODELS = [
@@ -32,6 +31,7 @@ const ICONS = {
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12h8.4L17 7"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="2.4"/><path d="M12 9.6V4.6M14.3 13.2l4.3 2.5M9.7 13.2l-4.3 2.5"/><circle cx="12" cy="3.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.9" cy="16.8" r="1.5" fill="currentColor" stroke="none"/><circle cx="4.1" cy="16.8" r="1.5" fill="currentColor" stroke="none"/></svg>',
   planview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3v18"/><rect x="6.2" y="5" width="11.6" height="4.2" rx="1.4"/><rect x="6.2" y="14.8" width="11.6" height="4.2" rx="1.4"/></svg>'
 };
@@ -43,8 +43,32 @@ const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+const BANNED_RE = /\bcalm(?:ly)?\b/gi;
+function calmstrip(v){
+  if(v == null) return v;
+  let s = String(v);
+  if(!BANNED_RE.test(s)){ BANNED_RE.lastIndex = 0; return s; }
+  BANNED_RE.lastIndex = 0;
+  s = s.replace(/beautiful[,]?\s+(?:and\s+)?calm(?:ly)?\b/gi, 'beautiful')
+    .replace(/\bcalm(?:ly)?\s+and\s+uncluttered\b/gi, 'uncluttered')
+    .replace(/\bcalm(?:ly)?[,\s]+uncluttered\b/gi, 'uncluttered')
+    .replace(/\breads?\s+calm(?:ly)?\b/gi, m => /^reads/i.test(m) ? 'reads clearly' : 'read clearly')
+    .replace(/\bcalm(?:ly)?\s+and\s+/gi, '')
+    .replace(/\band\s+calm(?:ly)?\b/gi, '')
+    .replace(/[ \t]*\bcalm(?:ly)?\b[ \t]*,?[ \t]*/gi, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/([,;:])\s*([,.;:!?])/g, '$2');
+  return s;
+}
+function scrubDeep(o){
+  if(typeof o === 'string') return calmstrip(o);
+  if(Array.isArray(o)){ for(let i = 0; i < o.length; i++) o[i] = scrubDeep(o[i]); return o; }
+  if(o && typeof o === 'object'){ Object.keys(o).forEach(k => { o[k] = scrubDeep(o[k]); }); }
+  return o;
+}
 function clean(v, max){
-  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const s = calmstrip(String(v == null ? '' : v).replace(/\s+/g, ' ').trim());
   return max ? s.slice(0, max).trim() : s;
 }
 const nowISO = () => new Date().toISOString();
@@ -151,7 +175,7 @@ function compactSessionText(raw){
   return hits >= 3 ? out.join('\n') : raw;
 }
 
-/* ── seed: four example plans ──────────── */
+/* ── seed: six example plans ───────────── */
 function seed(){
   const base = new Date(); base.setHours(10, 0, 0, 0);
   const at = (off, hour) => {
@@ -542,9 +566,131 @@ function seed(){
     findings: []
   };
 
+  /* ── 5 · building a house: two chains, many parallel choices, a stated and an inferred closed path ── */
+  const house = {
+    id: 'p-house',
+    title: 'Build the house in Sidi Ali Ben Aoun',
+    intent: {
+      need: 'Build a 120 m² house on our plot that we can move into without debt stress.',
+      limits: [
+        { id: 'hl1', text: 'No loan above 80,000 TND' },
+        { id: 'hl2', text: 'Start the works this year' },
+        { id: 'hl3', text: 'Keep the two olive trees' }
+      ],
+      createdAt: at(-150), updatedAt: at(-4), recheckBy: null
+    },
+    createdAt: at(-150), updatedAt: at(-4), lastCheckedAt: at(-1, 9),
+    branches: [
+      {
+        id: 'main', name: 'Main path', forkDecisionId: null, status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null,
+        decisions: [
+          mk('h1', 'Choose the architect', -122,
+            'The plans must fit the plot, the trees and our budget.',
+            'Three quotes, picked the one who walked the plot twice.',
+            ['Quotes stay under 9,000 TND'],
+            [{ text: 'Design–build contractor', why: 'Design rushed, 14,000 TND more' }]),
+          mk('h2', 'Approve the plans and file the permit', -72,
+            'Work cannot start without the approved permit.',
+            'Filed at the municipality with the architect.',
+            ['The permit comes back in about six weeks'],
+            [{ text: 'Start before the permit', why: 'The fine risk is not worth it' }]),
+          mk('h3', 'Sign the mason for the shell', -24,
+            'He built my cousin’s house and is free in March.',
+            'Price agreed per m², paid in three milestones.',
+            ['Cement stays under 14 TND a bag'],
+            [{ text: 'The cheapest quote from the town', why: 'No reference, no fixed price' }])
+        ]
+      },
+      {
+        id: 'b-hbudget', name: 'Set the budget split', forkDecisionId: '@goal', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null, inferred: false,
+        decisions: [
+          mk('hb1', 'Split the budget in three phases', -134,
+            'Pay as the cash comes in, no loan.',
+            'Phase 1: shell and roof. Phase 2: openings and plumbing. Phase 3: finishing.',
+            ['Each phase is paid from savings, not credit'], [])
+        ]
+      },
+      {
+        id: 'b-hins', name: 'Choose the wall insulation', forkDecisionId: '@goal', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null, inferred: false,
+        decisions: [
+          mk('hi1', 'Double wall + 5 cm insulation', -40,
+            'Cooler summers and far less heating in winter.',
+            'Brick 12 cm + air gap and board + brick 10 cm.',
+            ['The extra 6,000 TND fits phase two'], [])
+        ]
+      },
+      {
+        id: 'b-hroof', name: 'Decide the roof', forkDecisionId: '@goal', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null, inferred: false,
+        decisions: [
+          mk('hr1', 'Flat terrace roof, 8 cm insulation', -38,
+            'We can add a room upstairs later without rebuilding the roof.',
+            '', ['The slab can carry a future floor'], [])
+        ]
+      },
+      {
+        id: 'b-hwater', name: 'Pick the water heater', forkDecisionId: '@goal', status: 'active',
+        closedReason: null, closedAt: null, reopenedAt: null, inferred: false,
+        decisions: [
+          mk('hw1', 'Solar water heater on the roof', -31,
+            'Sun is free; electricity bills stay low in winter.',
+            '300 L tank, two collectors.', [],
+            [{ text: 'Electric heater', why: 'Winter bills would double' }])
+        ]
+      },
+      {
+        id: 'b-hdb', name: 'Design–build with one contractor', forkDecisionId: 'h1', status: 'closed',
+        closedReason: 'The contractor’s design was 14,000 TND more and rushed the plan.',
+        closedAt: at(-104), reopenedAt: null, inferred: false,
+        decisions: [
+          mk('hdb1', 'Build with one design–build firm', -120,
+            'One contract, one price, one person to call.', '', [], [])
+        ]
+      },
+      {
+        id: 'b-hloan', name: 'Apply for a bank loan', forkDecisionId: '@goal', status: 'closed',
+        closedReason: 'Asked about a bank loan in July, then switched to paying cash by phases; never came back to it. No reason was given.',
+        closedAt: at(-138), reopenedAt: null, inferred: true,
+        decisions: [
+          mk('hln1', 'Apply for a bank loan', -146,
+            'Asked about loan rates and the file to submit.', '', [], [])
+        ]
+      }
+    ],
+    findings: [
+      { id: 'hf1', targetType: 'decision', targetId: 'hi1', state: 'open', raisedAt: at(-2, 9), short: 'Rock wool is cheaper now',
+        text: 'Rock wool now costs less than the 5 cm board you priced in October — same thickness, better in summer. Check the quote before ordering.', by: 'ai' },
+      { id: 'hf2', targetType: 'branch', targetId: 'b-hloan', state: 'open', raisedAt: at(-1, 9), short: 'Loan path never had a reason',
+        text: 'The loan path was closed only because you stopped asking about it in July. Rates may have moved since — open it again if you want to compare.', by: 'ai' }
+    ]
+  };
+
+  /* ── 6 · a master plan gathering two product plans ── */
+  const master = {
+    id: 'p-master',
+    title: 'Make a living from my own products',
+    master: true,
+    members: ['p-app', 'p-bots'],
+    intent: {
+      need: 'Earn a steady income from products I build once and sell many times — no client hours.',
+      limits: [
+        { id: 'ml1', text: 'No client work' },
+        { id: 'ml2', text: 'Evenings and weekends only' }
+      ],
+      createdAt: at(-60), updatedAt: at(-5), recheckBy: null
+    },
+    createdAt: at(-60), updatedAt: at(-5), lastCheckedAt: null,
+    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: [] }],
+    findings: [],
+    pins: {}
+  };
+
   return {
     v: 3,
-    plans: [app, bots, trip, run],
+    plans: [app, bots, trip, run, house, master],
     ui: { view: 'plan', planId: 'p-app', query: '' },
     settings: { apiKey: '', model: DEFAULT_MODEL, serverUrl: '' }
   };
@@ -586,6 +732,10 @@ function normalize(st){
     });
     delete p.queue;
     p.createdAt = p.createdAt || nowISO(); p.updatedAt = p.updatedAt || p.createdAt; p.lastCheckedAt = p.lastCheckedAt || null;
+    p.master = !!p.master;
+    p.members = Array.isArray(p.members) ? p.members.filter(x => typeof x === 'string') : [];
+    if(!p.pins || typeof p.pins !== 'object' || Array.isArray(p.pins)) p.pins = {};
+    scrubDeep(p);
   });
   st.ui = (st.ui && typeof st.ui === 'object') ? st.ui : {};
   if(!['plan', 'inbox'].includes(st.ui.view)) st.ui.view = 'plan';
@@ -866,7 +1016,7 @@ function renderSidebarList(){
     const cnt = openFindings(p).length;
     const dcount = p.branches.reduce((n, b) => n + b.decisions.length, 0);
     const active = S.ui.view === 'plan' && S.ui.planId === p.id;
-    const sub = dcount + ' decision' + (dcount === 1 ? '' : 's') + ' · ' + (cnt ? '<span class="chk">' + cnt + ' to check</span>' : 'nothing new');
+    const sub = (p.master ? 'master · ' + (p.members || []).length + ' linked · ' : '') + dcount + ' decision' + (dcount === 1 ? '' : 's') + ' · ' + (cnt ? '<span class="chk">' + cnt + ' to check</span>' : 'nothing new');
     return '<button class="plan-row' + (active ? ' active' : '') + '" data-act="openPlan" data-id="' + p.id + '">' +
       '<span class="pt">' + esc(p.title) + '</span>' +
       '<span class="ps">' + sub + '</span>' +
@@ -886,10 +1036,10 @@ function renderTopbar(){
   } else if(p){
     left = '<div class="crumbs"><span class="crumb-eyebrow">Plan</span><span class="crumb-dash">/</span><span class="crumb-plan">' + esc(p.title) + '</span></div>';
     right = '<div class="top-actions">' +
-      '<div class="viewtog" role="tablist" aria-label="View">' +
+      (p.master ? '' : '<div class="viewtog" role="tablist" aria-label="View">' +
         '<button class="vt' + (S.ui.planView === 'map' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'map') + '" data-act="setView" data-view="map" title="Mind map">' + ic('map') + '<span>Map</span></button>' +
         '<button class="vt' + (S.ui.planView === 'plan' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'plan') + '" data-act="setView" data-view="plan" title="Top-down plan">' + ic('planview') + '<span>Plan</span></button>' +
-      '</div>' +
+      '</div>') +
       '<button class="pillbtn' + (openAll ? ' amber' : '') + '" data-act="openInbox" title="The Challenger checks your choices — open the list of things to check">' + ic('sparkle') + ' <span>Challenger</span>' + (openAll ? '<span class="badge">' + openAll + '</span>' : '') + '</button>' +
       '<button class="pillbtn" data-act="recheck" id="recheckBtn">' + ic('refresh') + ' <span>Recheck</span></button>' +
       '<div class="planmenu-wrap"><button class="icon-btn" data-act="togglePlanMenu" aria-label="Plan menu">' + ic('more') + '</button>' +
@@ -1248,35 +1398,43 @@ function applyScale(){
   box.style.height = (canvasH * s) + 'px';
 }
 
-/* ── mind map view (v6) ────────────────── */
-let mapW = 0, mapH = 0, mapScale = 1, mapFit = 1, mapZoom = 1, mapZoomPlan = '', mapPan = null;
+/* ── mind map view (v7) ────────────────── */
+const MAP_W = 220, MAP_DISC = 352, MAP_CHAIN = 122, MAP_FORK = 154, MAP_PAD = 54;
+const HUB_COLORS = ['#3E5C45', '#96642A', '#55548A', '#7A4B63'];
+let mapW = 0, mapH = 0, mapScale = 1, mapFit = 1, mapZoom = 1, mapZoomPlan = '', mapPan = null, mapDrag = null;
+let mapSuppressClick = false, mapItemsByKey = null, mapState = null;
+let ghostAi = null;   // temporary AI suggestions: { planId, mode:'serial'|'parallel', baseId, afterId, branchId, items:[{tid,title,why,detail,assumptions,notChosen}], busy }
 
-function mapModel(p){
+/* ── model ─────────────────────────────── */
+function mapModel(p, nested){
   const main = mainBranch(p), vb = validBranches(p);
   const byId = {}, byKey = {}, all = [], rootKids = [];
-  const mkDec = (b, d) => {
-    const n = { kind: 'dec', key: 'd-' + d.id, id: d.id, b: b, d: d,
-      closed: !!b.forkDecisionId && b.status === 'closed', chain: null, forks: [], w: MAP_W, h: 0, parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: false };
+  const mkDec = (b, d, ownerId) => {
+    const n = { kind: 'dec', key: 'd-' + d.id, id: d.id, b: b, d: d, ownerId: ownerId || null,
+      closed: !!b.forkDecisionId && b.status === 'closed', chain: null, forks: [], w: MAP_W, h: 0,
+      parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: false, ai: false };
     byId[d.id] = n; byKey[n.key] = n; all.push(n); return n;
   };
-  const mkStop = b => {
-    const n = { kind: 'stop', key: 'stop-' + b.id, id: b.id, b: b, closed: true, chain: null, forks: [], w: 206, h: 0, parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: true };
+  const mkStop = (b, ownerId) => {
+    const n = { kind: 'stop', key: 'stop-' + b.id, id: b.id, b: b, ownerId: ownerId || null, closed: true, chain: null, forks: [],
+      w: 206, h: 0, parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: true, ai: false };
     byKey[n.key] = n; all.push(n); return n;
   };
   const mkAdd = () => {
-    const n = { kind: 'add', key: 'ghost', b: main, closed: false, chain: null, forks: [], w: 190, h: 0, parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: false };
+    const n = { kind: 'add', key: 'ghost', b: main, closed: false, chain: null, forks: [], w: 190, h: 0,
+      parentKey: null, edgeKind: null, edgeMain: false, edgeClosed: false, ai: false };
     byKey[n.key] = n; all.push(n); return n;
   };
   main.decisions.forEach(d => mkDec(main, d));
   vb.forEach(b => b.decisions.forEach(d => mkDec(b, d)));
-  // hide a date that nearly every node shares (drafted plans are all one day) — it is noise on a map
-  const dcount = {}, tmp = {};
+  const dcount = {};
   main.decisions.forEach(d => { dcount[d.date] = (dcount[d.date] || 0) + 1; });
   vb.forEach(b => b.decisions.forEach(d => { dcount[d.date] = (dcount[d.date] || 0) + 1; }));
   let domDate = '', domN = 0, tot = 0;
   Object.keys(dcount).forEach(k => { tot += dcount[k]; if(dcount[k] > domN){ domN = dcount[k]; domDate = k; } });
   const hideDom = tot && domN >= tot * 0.6;
-  all.forEach(n => { if(n.kind === 'dec'){ n.noDate = hideDom && n.d.date === domDate; tmp[n.key] = 1; } });
+  all.forEach(n => { if(n.kind === 'dec') n.noDate = hideDom && n.d.date === domDate; });
+
   const wire = (b, i) => {
     const cur = byId[b.decisions[i].id], nxt = byId[b.decisions[i + 1].id];
     cur.chain = nxt; nxt.parentKey = cur.key; nxt.edgeKind = 'chain';
@@ -1308,14 +1466,81 @@ function mapModel(p){
     }
     if(b.decisions.length) attach(b, byId[b.decisions[0].id]);
   });
-  if(!all.length) rootKids.push(mkAdd());
+
+  // master plan: linked plans become hubs around the goal; their trees hang off the hub
+  if(p.master && !nested){
+    (p.members || []).forEach((mid, hubIdx) => {
+      const mp = S.plans.find(q => q.id === mid);
+      if(!mp || mp.id === p.id) return;
+      const hIdx = (p.members || []).filter(x => S.plans.some(q => q.id === x)).indexOf(mid);
+      const hub = { kind: 'hub', key: 'hub-' + mp.id, plan: mp, ownerId: mp.id, hubIdx: hIdx, closed: false, chain: null, forks: [],
+        w: 196, h: 0, parentKey: 'intent', edgeKind: 'root', edgeMain: false, edgeClosed: false, ai: false };
+      byKey[hub.key] = hub; all.push(hub); rootKids.push(hub);
+      const mm = mapModel(mp, true);
+      const rks = mm.rootKids.filter(rk => rk.kind !== 'add');
+      rks.forEach(rk => { rk.parentKey = hub.key; rk.edgeKind = 'fork'; hub.forks.push(rk); });
+      mm.all.forEach(n => { if(n.kind === 'add') return; n.ownerId = n.ownerId || mp.id; n.hubIdx = hIdx; all.push(n); byKey[n.key] = n; });
+    });
+  }
+
+  // temporary AI suggestions (never saved until kept)
+  if(!nested && ghostAi && ghostAi.planId === p.id && !p.master && ghostAi.items && ghostAi.items.length){
+    if(ghostAi.mode === 'serial'){
+      const anchor = byId[ghostAi.afterId || ghostAi.baseId];
+      if(anchor){
+        const lead = anchor.chain;
+        let prev = anchor;
+        ghostAi.items.forEach(it => {
+          const g = { kind: 'ghost', key: 'g-' + it.tid, item: it, chain: null, forks: [], w: MAP_W, h: 0,
+            parentKey: prev.key, edgeKind: 'chain', edgeMain: false, edgeClosed: false, ai: true };
+          byKey[g.key] = g; all.push(g); prev.chain = g; prev = g;
+        });
+        prev.chain = lead || null;
+      }
+    } else {
+      const base = (ghostAi.baseId && ghostAi.baseId !== '@goal') ? byId[ghostAi.baseId] : null;
+      ghostAi.items.forEach(it => {
+        const g = { kind: 'ghost', key: 'g-' + it.tid, item: it, chain: null, forks: [], w: MAP_W, h: 0,
+          parentKey: base ? base.key : 'intent', edgeKind: base ? 'fork' : 'root', edgeMain: false, edgeClosed: false, ai: true };
+        byKey[g.key] = g; all.push(g);
+        if(base) base.forks.push(g); else rootKids.push(g);
+      });
+    }
+  }
+
+  if(!all.length && !rootKids.length) rootKids.push(mkAdd());
   return { all: all, byKey: byKey, rootKids: rootKids };
 }
 
+/* ── HTML ──────────────────────────────── */
 function mapNodeHTML(p, n){
+  const op = n.ownerId ? (S.plans.find(q => q.id === n.ownerId) || p) : p;
+  if(n.kind === 'hub'){
+    const hc = openFindings(n.plan).length;
+    const dc = n.plan.branches.reduce((k, b) => k + b.decisions.length, 0);
+    const hc0 = (typeof n.hubIdx === 'number' ? HUB_COLORS[n.hubIdx % HUB_COLORS.length] : '#7B6A4E');
+    return '<article class="node mhub" style="--hc:' + hc0 + '" role="button" tabindex="0" data-key="' + n.key + '" data-act="openPlan" data-id="' + n.plan.id + '" aria-label="Open linked plan ' + esc(n.plan.title) + '">' +
+      '<div class="mmeta"><span class="mhub-tag">' + ic('fork') + ' Linked plan</span>' + (hc ? '<span class="fchip">' + ic('sparkle') + hc + '</span>' : '') + '</div>' +
+      '<h4>' + esc(n.plan.title) + '</h4>' +
+      '<div class="mhub-meta">' + dc + ' decision' + (dc === 1 ? '' : 's') + ' · open ' + ic('arrow') + '</div>' +
+    '</article>';
+  }
+  if(n.kind === 'ghost'){
+    const it = n.item;
+    return '<article class="node mnode gai" data-key="' + n.key + '" aria-label="Suggested decision: ' + esc(it.title) + '">' +
+      '<div class="mmeta"><span class="gai-tag">' + ic('sparkle') + ' SUGGESTION</span></div>' +
+      '<h4>' + esc(it.title) + '</h4>' +
+      (it.why ? '<p class="mwhy">' + esc(it.why) + '</p>' : '') +
+      '<div class="gai-acts">' +
+        '<button class="gai-ok" data-act="ghostKeep" data-tid="' + it.tid + '" title="Add this decision to the plan">' + ic('check') + '<span>Keep</span></button>' +
+        '<button class="gai-ed" data-act="ghostKeepEdit" data-tid="' + it.tid + '" title="Keep it and open the editor">' + ic('edit') + '</button>' +
+        '<button class="gai-x" data-act="ghostDrop" data-tid="' + it.tid + '" title="Discard this suggestion">' + ic('x') + '</button>' +
+      '</div>' +
+    '</article>';
+  }
   if(n.kind === 'stop'){
-    const fn = openFindingsFor(p, 'branch', n.b.id).length;
-    return '<article class="stop mstop" role="button" tabindex="0" data-key="' + n.key + '" data-act="selectBranch" data-id="' + n.b.id + '" aria-label="Closed path: ' + esc(n.b.name) + '">' +
+    const fn = openFindingsFor(op, 'branch', n.b.id).length;
+    return '<article class="stop mstop" role="button" tabindex="0" data-key="' + n.key + '" data-plan="' + (n.ownerId || '') + '" data-act="selectBranch" data-id="' + n.b.id + '" aria-label="Closed path: ' + esc(n.b.name) + '">' +
       '<div class="smeta"><i></i><span>Closed</span><span>·</span><span>' + fmtDate(n.b.closedAt) + '</span>' + (n.b.inferred ? '<span class="sinf" title="Deduced from the sessions — never stated outright">inferred</span>' : '') + '</div>' +
       '<p>' + esc(n.b.closedReason || 'No reason recorded.') + '</p>' +
       (fn ? '<div class="sflag">' + ic('sparkle') + '<span>' + fn + ' to check</span></div>' : '') +
@@ -1324,11 +1549,18 @@ function mapNodeHTML(p, n){
   if(n.kind === 'add'){
     return '<button class="ghost-add" data-key="' + n.key + '" data-act="addDecision" data-branch="' + n.b.id + '">' + ic('plus') + '<span>Add the first step</span></button>';
   }
-  const d = n.d, of = openOnDecision(p, d).length;
-  return '<article class="node mnode' + (n.closed ? ' dim' : '') + '" role="button" tabindex="0" data-key="' + n.key + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '"' + (d.why ? ' title="' + esc(d.why) + '"' : '') + '>' +
-    ((n.noDate && !of) ? '' : '<div class="mmeta">' + (n.noDate ? '' : '<span class="mdate">' + fmtDate(d.date) + '</span>') + (of ? '<span class="fchip">' + ic('sparkle') + of + '</span>' : '') + '</div>') +
+  const d = n.d, of = openOnDecision(op, d).length;
+  const dp = n.ownerId || '';
+  const acts = '<div class="macts">' +
+      '<button data-act="addDecisionCtx" data-branch="' + n.b.id + '" data-plan="' + dp + '" title="Add the next step on this path (serial)">' + ic('plus') + '</button>' +
+      (n.closed ? '' : '<button data-act="branchFromNode" data-id="' + d.id + '" data-plan="' + dp + '" title="Start a parallel path from this decision">' + ic('fork') + '</button>') +
+      (n.closed || dp && dp !== (plan() || {}).id ? '' : '<button class="magic" data-act="aiSerial" data-id="' + d.id + '" title="AI: suggest the next step (temporary, nothing saved)">' + ic('sparkle') + ic('arrow') + '</button>') +
+      (n.closed || dp && dp !== (plan() || {}).id ? '' : '<button class="magic" data-act="aiParallel" data-id="' + d.id + '" title="AI: suggest parallel choices from here (temporary)">' + ic('sparkle') + ic('fork') + '</button>') +
+    '</div>';
+  return '<article class="node mnode' + (n.closed ? ' dim' : '') + '" role="button" tabindex="0" data-key="' + n.key + '" data-plan="' + dp + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '"' + (d.why ? ' title="' + esc(d.why) + '"' : '') + '>' +
+    ((n.noDate && !of) ? '' : '<div class="mmeta">' + (n.noDate ? '' : '<span class="mdate">' + fmtDate(d.date) + '</span>') + (of ? '<span class="fchip" title="' + of + ' finding' + (of === 1 ? '' : 's') + ' to check">' + ic('sparkle') + of + ' to check</span>' : '') + '</div>') +
     '<h4>' + esc(d.title) + '</h4>' +
-    (n.closed ? '' : '<button class="madd-btn" data-act="branchFromNode" data-id="' + d.id + '" title="Start a parallel path from here" aria-label="Start a parallel path from here">' + ic('plus') + '</button>') +
+    acts +
   '</article>';
 }
 
@@ -1338,14 +1570,26 @@ function mapDiscHTML(p){
   const ifnd = openFindingsFor(p, 'intent').length;
   const allLim = p.intent.limits || [];
   const lims = allLim.slice(0, 3).map(l => '<span class="dlim" title="' + esc(l.text) + '">' + esc(l.text) + '</span>').join('') + (allLim.length > 3 ? '<span class="dlim more" title="' + esc(allLim.slice(3).map(l => l.text).join(' · ')) + '">+' + (allLim.length - 3) + '</span>' : '');
+  const mem = p.master ? '<div class="dmem">' + ic('fork') + '<span>Master plan · ' + (p.members || []).length + ' linked</span></div>' : '';
   return '<div class="disc" data-key="intent" data-act="selectIntent" role="button" tabindex="0" aria-label="Open the goal: ' + esc(need) + '">' +
-    '<div class="deyebrow"><span>Intent</span><span class="edot"></span></div>' +
+    '<div class="deyebrow"><span>' + (p.master ? 'Master intent' : 'Intent') + '</span><span class="edot"></span></div>' +
     '<div class="dneed" style="font-size:' + fs + 'px">' + esc(need) + '</div>' +
     (lims ? '<div class="dlims">' + lims + '</div>' : '') +
+    mem +
     (ifnd ? '<div class="dflag">' + ic('sparkle') + '<span>' + ifnd + ' to check</span></div>' : '') +
   '</div>';
 }
 
+function mapGHBar(p){
+  if(!ghostAi || ghostAi.planId !== p.id) return '';
+  if(ghostAi.busy) return '<div class="gai-bar busy">' + ic('sparkle') + '<span>Challenger is thinking' + (ghostAi.mode === 'parallel' ? ' of parallel choices' : ' of the next step') + '…</span></div>';
+  const n = ghostAi.items.length;
+  return '<div class="gai-bar">' + ic('sparkle') + '<span>' + n + (ghostAi.mode === 'parallel' ? ' suggested parallel choices' : (' suggested next step' + (n === 1 ? '' : 's'))) + ' — temporary, not saved until you keep them</span>' +
+    '<button class="btn sm primary" data-act="ghostKeepAll">Keep all</button>' +
+    '<button class="btn sm" data-act="ghostDiscard">Discard all</button></div>';
+}
+
+/* ── render ────────────────────────────── */
 function renderStageMap(opts){
   opts = opts || {};
   const p = plan(); const stage = $('#stage');
@@ -1354,7 +1598,7 @@ function renderStageMap(opts){
   if(mapZoomPlan !== p.id){ mapZoomPlan = p.id; mapZoom = 1; }
   stage.classList.add('mapmode');
   $('#main').classList.add('showzoom');
-  stage.innerHTML =
+  stage.innerHTML = mapGHBar(p) +
     '<div class="mapwrap" id="mapWrap"><div class="mapworld" id="mapWorld">' +
       '<svg class="map-wires" id="mapWires" aria-hidden="true"></svg>' +
       mapDiscHTML(p) +
@@ -1362,11 +1606,12 @@ function renderStageMap(opts){
     '</div></div>';
   layoutMap(!!opts.animate);
   stage.style.scrollBehavior = 'auto';
-  stage.scrollTop = 0; stage.scrollLeft = 0;
+  if(!opts.keepScroll){ stage.scrollTop = 0; stage.scrollLeft = 0; }
   stage.style.scrollBehavior = '';
   syncSelection();
 }
 
+/* ── layout ────────────────────────────── */
 function layoutMap(animate){
   const p = plan(); const world = $('#mapWorld'); const svg = $('#mapWires');
   if(!p || !world || !svg) return;
@@ -1408,20 +1653,32 @@ function layoutMap(animate){
     });
   }
   const nr = rootKids.length;
+  const masterSpread = !!p.master && nr >= 2 && rootKids.every(n => n.kind === 'hub');
   rootKids.forEach((n, i) => {
     if(n.kind === 'add'){ place(n, 90, R1, 60); return; }
+    if(masterSpread){
+      const a = nr === 1 ? 0 : (-54 + i * (108 / (nr - 1)));
+      place(n, a, R1, nr === 1 ? 300 : 220 / nr);
+      return;
+    }
     const a = nr === 1 ? -90 : (-90 + i * 360 / nr);
     place(n, a, R1, nr === 1 ? 360 : 360 / nr);
   });
 
-  // spring + repulsion so no two cards (or the disc) overlap
-  const items = nodes.map(n => ({ n: n, x: n.ix, y: n.iy, x0: n.ix, y0: n.iy, w: n.w, h: n.h }));
+  const pins = (!p.master && p.pins && typeof p.pins === 'object') ? p.pins : {};
+  const items = nodes.map(n => {
+    const it = { n: n, x: n.ix, y: n.iy, x0: n.ix, y0: n.iy, ix0: n.ix, iy0: n.iy, w: n.w, h: n.h, pin: false };
+    const pin = pins[n.key];
+    if(pin && isFinite(pin.dx) && isFinite(pin.dy)){ it.x0 += +pin.dx; it.y0 += +pin.dy; it.x = it.x0; it.y = it.y0; it.pin = true; }
+    return it;
+  });
   const PADX = 24, PADY = 16, discClear = discR + 32;
   function relax(rounds, spring){
     for(let it = 0; it < rounds; it++){
       let moved = false;
       for(let i = 0; i < items.length; i++){
         const a = items[i];
+        if(a.pin) continue;
         if(spring){ a.x += (a.x0 - a.x) * spring; a.y += (a.y0 - a.y) * spring; }
         const qx = Math.max(a.x - a.w / 2, Math.min(a.x + a.w / 2, 0));
         const qy = Math.max(a.y - a.h / 2, Math.min(a.y + a.h / 2, 0));
@@ -1441,8 +1698,10 @@ function layoutMap(animate){
           const oy = (a.h + b.h) / 2 + PADY - Math.abs(dy);
           if(oy <= 0) continue;
           moved = true;
-          if(ox < oy){ const s = (dx >= 0 ? 1 : -1) * ox * 0.52; a.x -= s; b.x += s; }
-          else { const s = (dy >= 0 ? 1 : -1) * oy * 0.52; a.y -= s; b.y += s; }
+          if(a.pin && b.pin) continue;
+          const share = (a.pin || b.pin) ? 1 : 0.52;
+          if(ox < oy){ const s = (dx >= 0 ? 1 : -1) * ox * share; if(!a.pin) a.x -= s; if(!b.pin) b.x += s; }
+          else { const s = (dy >= 0 ? 1 : -1) * oy * share; if(!a.pin) a.y -= s; if(!b.pin) b.y += s; }
         }
       }
       if(!moved && it > 8) break;
@@ -1460,16 +1719,24 @@ function layoutMap(animate){
   });
   const sx = MAP_PAD - minX, sy = MAP_PAD - minY;
   const W = Math.ceil(maxX - minX + 2 * MAP_PAD), H = Math.ceil(maxY - minY + 2 * MAP_PAD);
-  items.forEach(it => {
-    it.X = it.x + sx; it.Y = it.y + sy;
-    if(it.n.el){ it.n.el.style.left = Math.round(it.X - it.w / 2) + 'px'; it.n.el.style.top = Math.round(it.Y - it.h / 2) + 'px'; }
-  });
+  mapW = W; mapH = H;
+  mapItemsByKey = {};
+  items.forEach(it => { mapItemsByKey[it.n.key] = it; it.X = it.x + sx; it.Y = it.y + sy; });
+  mapState = { items: items, byKey: mapItemsByKey, sx: sx, sy: sy, discR: discR, W: W, H: H };
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  world.style.width = W + 'px'; world.style.height = H + 'px';
+  mapApplyLivePositions();
   const discEl = world.querySelector('.disc');
-  if(discEl){ discEl.style.left = Math.round(sx - discR) + 'px'; discEl.style.top = Math.round(sy - discR) + 'px'; }
+  if(discEl) discEl.style.left = Math.round(sx - discR) + 'px';
+  if(discEl) discEl.style.top = Math.round(sy - discR) + 'px';
+  const ordered = items.slice().sort((a, b) => Math.hypot(a.X - sx, a.Y - sy) - Math.hypot(b.X - sx, b.Y - sy));
+  ordered.forEach((it, i) => { if(it.n.el) it.n.el.style.setProperty('--i', i); });
+  if(discEl) discEl.style.setProperty('--i', 0);
+  applyMapScale();
+  world.classList.toggle('animate', !!animate);
+}
 
-  const cx0 = sx, cy0 = sy;
-  const itemByKey = {};
-  items.forEach(it => { itemByKey[it.n.key] = it; });
+function mapWireHTML(items, itemByKey, cx0, cy0, discR){
   const r10 = v => Math.round(v * 10) / 10;
   function anc(it, tx, ty){
     const dx = tx - it.X, dy = ty - it.Y;
@@ -1479,18 +1746,18 @@ function layoutMap(animate){
     const t = Math.min(kx, ky);
     return { x: it.X + dx * t, y: it.Y + dy * t };
   }
-  const wires = [];
+  const out = [];
   items.forEach(it => {
     const n = it.n;
     if(!n.parentKey) return;
-    let start, end;
+    let start, end, par = null;
     if(n.edgeKind === 'root'){
       const dx = it.X - cx0, dy = it.Y - cy0;
       const L = Math.hypot(dx, dy) || 1;
       start = { x: cx0 + dx / L * (discR + 3), y: cy0 + dy / L * (discR + 3) };
       end = anc(it, cx0, cy0);
     } else {
-      const par = itemByKey[n.parentKey];
+      par = itemByKey[n.parentKey];
       if(!par) return;
       start = anc(par, it.X, it.Y); end = anc(it, par.X, par.Y);
     }
@@ -1503,22 +1770,56 @@ function layoutMap(animate){
       const mx = (start.x + end.x) / 2 - dy / L * bow, my = (start.y + end.y) / 2 + dx / L * bow;
       d = 'M ' + r10(start.x) + ' ' + r10(start.y) + ' Q ' + r10(mx) + ' ' + r10(my) + ' ' + r10(end.x) + ' ' + r10(end.y);
     }
-    const cls = n.edgeMain ? 'mw-main' : (n.edgeClosed ? 'mw-closed' : 'mw-br');
-    wires.push('<path class="' + cls + '" d="' + d + '"/>');
-    if(n.edgeKind === 'root') wires.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="4"/>');
-    else if(n.edgeKind === 'fork') wires.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="2.8"/>');
+    const cls = n.ai ? 'mw-ai' : (typeof n.hubIdx === 'number' ? ('mw-h' + (n.hubIdx % HUB_COLORS.length)) : (n.edgeMain ? 'mw-main' : (n.edgeClosed ? 'mw-closed' : 'mw-br')));
+    let ttl = 'From the goal';
+    if(n.edgeKind !== 'root'){
+      if(par){
+        const pn = par.n;
+        const nm = (pn.d && pn.d.title) || (pn.plan && pn.plan.title) || (pn.item && pn.item.title) || (pn.b && pn.b.name) || 'the step above';
+        ttl = 'After “' + nm + '”';
+      } else ttl = '';
+    }
+    out.push('<path class="whit" data-child="' + n.key + '" d="' + d + '"><title>' + esc(ttl) + '</title></path>');
+    out.push('<path class="' + cls + '" d="' + d + '"/>');
+    if(!n.ai && n.kind !== 'hub'){
+      if(n.edgeKind === 'root') out.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="4"/>');
+      else if(n.edgeKind === 'fork') out.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="2.8"/>');
+    }
   });
-  mapW = W; mapH = H;
-  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  svg.innerHTML = wires.join('');
-  world.style.width = W + 'px'; world.style.height = H + 'px';
-  const ordered = items.slice().sort((a, b) => Math.hypot(a.X - cx0, a.Y - cy0) - Math.hypot(b.X - cx0, b.Y - cy0));
-  ordered.forEach((it, i) => { if(it.n.el) it.n.el.style.setProperty('--i', i); });
-  if(discEl) discEl.style.setProperty('--i', 0);
-  applyMapScale();
-  world.classList.toggle('animate', !!animate);
+  return out.join('');
 }
 
+function mapApplyLivePositions(){
+  if(!mapState) return;
+  const world = $('#mapWorld'), svg = $('#mapWires');
+  if(!world || !svg) return;
+  const st = mapState;
+  st.items.forEach(it => {
+    it.X = it.x + st.sx; it.Y = it.y + st.sy;
+    if(it.n.el){ it.n.el.style.left = Math.round(it.X - it.w / 2) + 'px'; it.n.el.style.top = Math.round(it.Y - it.h / 2) + 'px'; }
+  });
+  svg.innerHTML = mapWireHTML(st.items, st.byKey, st.sx, st.sy, st.discR);
+}
+
+/* ── highlight lineage on hover ────────── */
+function mapHighlight(key){
+  const world = $('#mapWorld');
+  if(!world || !mapItemsByKey || !key) return;
+  const line = new Set();
+  let k = key, guard = 0;
+  while(k && k !== 'intent' && guard++ < 200){ line.add(k); const it = mapItemsByKey[k]; k = it ? it.n.parentKey : null; }
+  Object.keys(mapItemsByKey).forEach(k2 => { const n = mapItemsByKey[k2].n; if(n.parentKey === key) line.add(k2); });
+  world.classList.add('focusing');
+  world.querySelectorAll('.mnode, .mstop, .mhub, .ghost-add, .disc').forEach(el => { el.classList.toggle('rel', line.has(el.dataset.key)); });
+  world.querySelectorAll('.map-wires path[data-child]').forEach(p => { p.classList.toggle('rel', line.has(p.dataset.child)); });
+}
+function mapHighlightOff(){
+  const world = $('#mapWorld'); if(!world) return;
+  world.classList.remove('focusing');
+  world.querySelectorAll('.rel').forEach(el => el.classList.remove('rel'));
+}
+
+/* ── scale & zoom ──────────────────────── */
 function applyMapScale(){
   const wrap = $('#mapWrap'), world = $('#mapWorld'), stage = $('#stage');
   if(!wrap || !world || !stage || !mapW || !mapH) return;
@@ -1550,7 +1851,103 @@ function mapZoomFit(){
   mapZoom = 1; applyMapScale();
   const st = $('#stage'); if(st){ st.scrollLeft = 0; st.scrollTop = 0; }
 }
+function mapTidy(){
+  const p = plan(); if(!p) return;
+  p.pins = {};
+  save();
+  renderStagePlan({ animate: true, keepScroll: false });
+  toast('Layout tidied.');
+}
 
+/* ── AI: temporary suggestions ─────────── */
+function ghostTid(){ return 'g' + Math.random().toString(36).slice(2, 8); }
+function ghostItemByTid(tid){ return ghostAi ? ghostAi.items.find(x => x.tid === tid) || null : null; }
+function mkDecFromGhost(it){
+  return {
+    id: uid('d'), title: clean(it.title, 90), date: nowISO(), why: clean(it.why, 200), detail: clean(it.detail, 400),
+    assumptions: (it.assumptions || []).map(t => ({ id: uid('a'), text: clean(typeof t === 'string' ? t : t.text, 140), checkedAt: null, recheckBy: null })).filter(a => a.text),
+    notChosen: (it.notChosen || []).map(n => ({ text: clean(typeof n === 'string' ? n : n.text, 60), why: clean(typeof n === 'string' ? '' : n.why, 100) })).filter(n => n.text)
+  };
+}
+async function aiSuggest(mode, baseId){
+  const p = plan(); if(!p) return;
+  if(p.master){ toast('Open one of the linked plans to get AI suggestions.'); return; }
+  if(ghostAi && ghostAi.busy) return;
+  if(!NET.ok){ toast('AI suggestions need the Living Plans server.'); return; }
+  if(!NET.ai){ toast('No DeepSeek key on the server.'); return; }
+  let afterId = baseId || null, branchId = null;
+  if(mode === 'serial'){
+    const fd = baseId ? findDecision(p, baseId) : null;
+    if(!fd){ toast('Pick a decision on a path first.'); return; }
+    afterId = baseId; branchId = fd.br.id;
+  }
+  ghostAi = { planId: p.id, mode: mode === 'parallel' ? 'parallel' : 'serial', baseId: baseId || '@goal', afterId: afterId, branchId: branchId, items: [], busy: true };
+  selection = null; draft = null; syncSelection(); renderInspector();
+  renderStagePlan({ animate: false, keepScroll: true });
+  showThinking(mode === 'parallel' ? 'Challenger is thinking of parallel choices…' : 'Challenger is thinking of the next step…');
+  try{
+    const focus = (baseId && baseId !== '@goal') ? { type: 'decision', id: baseId } : { type: 'intent' };
+    const r = await apiCall('/api/ai/continue', { id: p.id, mode: mode, focus: focus }, { timeout: 100000 });
+    hideThinking();
+    if(!ghostAi || ghostAi.planId !== p.id) return;
+    ghostAi.items = (r.suggestions || []).map(s => ({ tid: ghostTid(), title: s.title, why: s.why || '', detail: s.detail || '', assumptions: s.assumptions || [], notChosen: s.notChosen || [] }));
+    ghostAi.busy = false;
+    if(!ghostAi.items.length){ ghostAi = null; toast('No suggestion came back.'); }
+    renderStagePlan({ animate: true, keepScroll: true });
+  }catch(err){
+    hideThinking();
+    ghostAi = null;
+    renderStagePlan({ animate: false, keepScroll: true });
+    toast('No suggestions: ' + String((err && err.message) || 'failed').slice(0, 110));
+  }
+}
+function ghostKeep(tid, thenEdit){
+  const p = plan(); if(!p || !ghostAi) return;
+  const it = ghostItemByTid(tid); if(!it) return;
+  let newId = null;
+  if(ghostAi.mode === 'serial'){
+    const b = p.branches.find(x => x.id === ghostAi.branchId);
+    if(!b){ ghostAi = null; return; }
+    const at = b.decisions.findIndex(d => d.id === ghostAi.afterId);
+    const nd = mkDecFromGhost(it);
+    b.decisions.splice(at >= 0 ? at + 1 : b.decisions.length, 0, nd);
+    ghostAi.afterId = nd.id;
+    newId = nd.id;
+  } else {
+    const nd = mkDecFromGhost(it);
+    p.branches.push({ id: uid('b'), name: clean(it.title, 48), forkDecisionId: ghostAi.baseId || '@goal', status: 'active',
+      closedReason: null, closedAt: null, reopenedAt: null, forkedFromOption: null, inferred: false, decisions: [nd] });
+    newId = nd.id;
+  }
+  ghostAi.items = ghostAi.items.filter(x => x.tid !== tid);
+  if(!ghostAi.items.length) ghostAi = null;
+  p.updatedAt = nowISO();
+  selection = newId ? { type: 'decision', id: newId } : null;
+  draft = null;
+  commit();
+  if(!ghostAi) toast('Added to the plan.');
+  if(thenEdit && newId) startEditDecision();
+}
+function ghostKeepAll(){
+  if(!ghostAi) return;
+  const tids = ghostAi.items.map(x => x.tid);
+  tids.forEach(tid => { if(ghostAi && ghostAi.items.some(x => x.tid === tid)) ghostKeep(tid, false); });
+  toast('Suggestions added to the plan.');
+}
+function ghostDrop(tid){
+  if(!ghostAi) return;
+  ghostAi.items = ghostAi.items.filter(x => x.tid !== tid);
+  if(!ghostAi.items.length) ghostAi = null;
+  renderStagePlan({ animate: false, keepScroll: true });
+}
+function ghostDiscard(){
+  if(!ghostAi) return;
+  ghostAi = null;
+  renderStagePlan({ animate: false, keepScroll: true });
+  toast('Suggestions discarded — nothing was saved.');
+}
+
+/* ── view switch & scale refresh ───────── */
 function setPlanView(v){
   if(v !== 'map' && v !== 'plan') return;
   if(S.ui.planView === v) return;
@@ -1566,6 +1963,76 @@ function refreshCanvasScale(){
   else if($('#tree')) applyScale();
 }
 
+/* ── map pointer interactions ──────────── */
+(function initMapInteractions(){
+  const stage = $('#stage'); if(!stage) return;
+  stage.addEventListener('pointerdown', function(e){
+    if(S.ui.view !== 'plan' || S.ui.planView !== 'map') return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    const nodeEl = e.target.closest('.mnode:not(.gai), .mstop, .mhub');
+    const actEl = e.target.closest('[data-act]');
+    if(actEl && actEl !== nodeEl) return;   // an inner button or link, not the card itself
+    if(nodeEl && nodeEl.dataset.key && mapItemsByKey && mapItemsByKey[nodeEl.dataset.key] && !(plan() || {}).master){
+      const it = mapItemsByKey[nodeEl.dataset.key];
+      mapDrag = { key: nodeEl.dataset.key, x: e.clientX, y: e.clientY, origX: it.x, origY: it.y, moved: false };
+    }
+    mapPan = { x: e.clientX, y: e.clientY, sl: this.scrollLeft, st: this.scrollTop, moved: false };
+  });
+  window.addEventListener('pointermove', function(e){
+    if(mapDrag){
+      const dx = e.clientX - mapDrag.x, dy = e.clientY - mapDrag.y;
+      if(!mapDrag.moved && Math.hypot(dx, dy) > 5){
+        mapDrag.moved = true; mapPan = null;
+        document.body.classList.add('map-dragging');
+      }
+      if(mapDrag.moved){
+        const it = mapItemsByKey[mapDrag.key]; if(!it) return;
+        it.x = mapDrag.origX + dx / (mapScale || 1); it.y = mapDrag.origY + dy / (mapScale || 1);
+        mapApplyLivePositions();
+      }
+      return;
+    }
+    if(!mapPan) return;
+    const dx = e.clientX - mapPan.x, dy = e.clientY - mapPan.y;
+    if(Math.abs(dx) + Math.abs(dy) > 4) mapPan.moved = true;
+    const st = $('#stage'); if(!st) return;
+    st.scrollLeft = mapPan.sl - dx; st.scrollTop = mapPan.st - dy;
+  });
+  window.addEventListener('pointerup', function(){
+    if(mapDrag && mapDrag.moved){
+      const p = plan(); const it = mapItemsByKey[mapDrag.key];
+      if(p && it && !p.master){
+        p.pins = (p.pins && typeof p.pins === 'object') ? p.pins : {};
+        p.pins[mapDrag.key] = { dx: Math.round(it.x - it.ix0), dy: Math.round(it.y - it.iy0) };
+        p.updatedAt = nowISO(); save();
+      }
+      mapSuppressClick = true; setTimeout(() => { mapSuppressClick = false; }, 80);
+      document.body.classList.remove('map-dragging');
+      renderStagePlan({ animate: false, keepScroll: true });
+    } else if(mapPan && !mapPan.moved && mapDrag){
+      /* plain click on a card — let the click handler open it */
+    }
+    mapDrag = null; mapPan = null;
+  });
+  stage.addEventListener('wheel', function(e){
+    if(S.ui.view === 'plan' && S.ui.planView === 'map' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); mapZoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12); }
+  }, { passive: false });
+  stage.addEventListener('mouseover', function(e){
+    if(S.ui.view !== 'plan' || S.ui.planView !== 'map') return;
+    const hit = e.target.closest ? e.target.closest('.whit, .mnode, .mstop, .mhub') : null;
+    if(!hit) return;
+    const key = hit.classList.contains('whit') ? hit.dataset.child : (hit.dataset.key || '');
+    if(key) mapHighlight(key);
+  });
+  stage.addEventListener('mouseout', function(e){
+    if(S.ui.view !== 'plan' || S.ui.planView !== 'map') return;
+    const hit = e.target.closest ? e.target.closest('.whit, .mnode, .mstop, .mhub') : null;
+    if(!hit) return;
+    const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('.whit, .mnode, .mstop, .mhub') : null;
+    if(!to) mapHighlightOff();
+  });
+})();
+
 /* ── stage rendering ───────────────────── */
 function stageEmptyHTML(){
   return '<div class="stage-empty">' +
@@ -1579,7 +2046,7 @@ function renderStagePlan(opts){
   opts = opts || {};
   const p = plan(); const stage = $('#stage');
   if(!p){ stage.innerHTML = stageEmptyHTML(); canvasW = 0; stage.classList.remove('mapmode'); $('#main').classList.remove('showzoom'); return; }
-  if(S.ui.planView === 'map'){ renderStageMap(opts); return; }
+  if(S.ui.planView === 'map' || p.master){ renderStageMap(opts); return; }
   stage.classList.remove('mapmode');
   $('#main').classList.remove('showzoom');
   const keep = stage.scrollTop;
@@ -1682,9 +2149,17 @@ function syncSelection(){
     }
   }
 }
-function selectBy(type, id){
-  selection = { type: type, id: id }; draft = null; SCR = null;
+function selectBy(type, id, planId){
+  selection = { type: type, id: id }; if(planId) selection.planId = planId; draft = null; SCR = null;
   syncSelection(); renderInspector();
+}
+function selPlan(){
+  if(selection && selection.planId){ const x = S.plans.find(q => q.id === selection.planId); if(x) return x; }
+  return plan();
+}
+function withOrigin(p, html){
+  if(!p || p === plan()) return html;
+  return html.replace('<div class="insp-body">', '<div class="insp-body"><div class="fromplan">' + ic('fork') + '<span>From “' + esc(p.title) + '”</span></div>');
 }
 function selectIntent(){ selection = { type: 'intent' }; draft = null; SCR = null; syncSelection(); renderInspector(); }
 function closeInspector(){ selection = null; draft = null; SCR = null; syncSelection(); renderInspector(); }
@@ -1735,16 +2210,17 @@ function renderInspector(){
   lastInspKey = key;
 }
 function selectionHTML(){
-  if(!selection || !plan()) return '';
-  const p = plan();
-  if(selection.type === 'intent') return intentInspector(p);
+  if(!selection) return '';
+  const p = selPlan();
+  if(!p) return '';
+  if(selection.type === 'intent') return withOrigin(p, intentInspector(p));
   if(selection.type === 'decision'){
     const fd = findDecision(p, selection.id); if(!fd) return '';
-    return decisionInspector(p, fd);
+    return withOrigin(p, decisionInspector(p, fd));
   }
   if(selection.type === 'branch'){
     const b = p.branches.find(x => x.id === selection.id); if(!b) return '';
-    return branchInspector(p, b);
+    return withOrigin(p, branchInspector(p, b));
   }
   return '';
 }
@@ -1814,6 +2290,7 @@ function decisionInspector(p, fd){
       '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Parallel path</button>' +
       '<button class="btn" data-act="recheckScope" data-scope="decision" data-id="' + dec.id + '" title="Recheck this decision only">' + ic('refresh') + ' Recheck</button>' +
       '<button class="btn" data-act="editDecision">' + ic('edit') + ' Edit</button>' +
+      '<button class="btn delbtn" data-act="askDeleteDecision" data-id="' + dec.id + '" title="Delete this decision" aria-label="Delete this decision">' + ic('trash') + '</button>' +
     '</div>';
 }
 function intentInspector(p){
@@ -1870,7 +2347,7 @@ function branchInspector(p, b){
 
 /* ── editors ───────────────────────────── */
 function editorHTML(d){
-  const p = plan();
+  const p = (d.planId && S.plans.find(x => x.id === d.planId)) || plan() || selPlan();
   let eyebrow = '', title = '', note = '', body = '', saveLabel = 'Save';
   if(d.kind === 'editDecision'){
     const loc = findDecision(p, d.id);
@@ -1967,24 +2444,24 @@ function focusDraftField(names){
   });
 }
 function startEditDecision(){
-  const p = plan(); if(!selection || selection.type !== 'decision') return;
+  const p = selPlan(); if(!selection || selection.type !== 'decision') return;
   const fd = findDecision(p, selection.id); if(!fd) return;
   const d = fd.dec;
   draft = {
-    kind: 'editDecision', id: d.id, title: d.title, why: d.why || '', detail: d.detail || '', date: toDateInput(d.date),
+    kind: 'editDecision', id: d.id, planId: p.id, title: d.title, why: d.why || '', detail: d.detail || '', date: toDateInput(d.date),
     assumptions: d.assumptions.map(a => ({ id: a.id, text: a.text, due: toDateInput(a.recheckBy), checked: a.checkedAt || null })),
     notChosen: d.notChosen.map(n => ({ text: n.text, why: n.why || '' }))
   };
   renderInspector(); focusDraftField(['title']);
 }
 function startEditIntent(){
-  const p = plan();
-  draft = { kind: 'editIntent', need: p.intent.need, limits: p.intent.limits.map(l => ({ id: l.id, text: l.text })) };
+  const p = selPlan();
+  draft = { kind: 'editIntent', planId: p.id, need: p.intent.need, limits: p.intent.limits.map(l => ({ id: l.id, text: l.text })) };
   renderInspector(); focusDraftField(['need']);
 }
 function startNewBranch(opts){
   opts = opts || {};
-  const p = plan();
+  const p = (opts.planId && S.plans.find(x => x.id === opts.planId)) || selPlan() || plan();
   let forkId = opts.forkId || null;
   if(!forkId && selection && selection.type === 'decision') forkId = selection.id;
   if(!forkId) return;
@@ -1993,24 +2470,26 @@ function startNewBranch(opts){
   let opt = null;
   if(opts.optionIx != null && loc && loc.dec.notChosen[opts.optionIx]) opt = loc.dec.notChosen[opts.optionIx];
   draft = {
-    kind: 'newBranch', forkId: forkId,
+    kind: 'newBranch', forkId: forkId, planId: p.id,
     forkOption: opt ? opt.text : '', forkOptionIx: opt ? opts.optionIx : null,
     name: opt ? clean(opt.text, 48) : '', title: opt ? opt.text : '', why: ''
   };
-  if(forkId !== '@goal'){ selection = { type: 'decision', id: forkId }; syncSelection(); }
+  if(forkId !== '@goal'){ selection = { type: 'decision', id: forkId }; if(p !== plan()) selection.planId = p.id; syncSelection(); }
   renderInspector(); focusDraftField([opt ? 'title' : 'name']);
 }
-function startAddDecision(branchId){
-  const p = plan(); if(!p) return;
+function startAddDecision(branchId, planId){
+  const p = (planId && S.plans.find(x => x.id === planId)) || plan(); if(!p) return;
   const b = p.branches.find(x => x.id === branchId) || mainBranch(p);
   const backSel = b.forkDecisionId ? { type: 'branch', id: b.id } : null;
-  draft = { kind: 'addDecision', branchId: b.id, title: '', why: '', assumptionsText: '', backSel: backSel };
-  selection = { type: 'compose', branchId: b.id };
+  if(backSel && p !== plan()) backSel.planId = p.id;
+  draft = { kind: 'addDecision', branchId: b.id, planId: p.id, title: '', why: '', assumptionsText: '', backSel: backSel };
+  selection = { type: 'compose', branchId: b.id }; if(p !== plan()) selection.planId = p.id;
   syncSelection(); renderInspector(); focusDraftField(['title']);
 }
 function startCloseBranch(){
   if(!selection || selection.type !== 'branch') return;
-  draft = { kind: 'closeBranch', branchId: selection.id, reason: '' };
+  const p = selPlan() || plan();
+  draft = { kind: 'closeBranch', branchId: selection.id, planId: p && p.id, reason: '' };
   renderInspector(); focusDraftField(['reason']);
 }
 function cancelDraft(){
@@ -2019,13 +2498,43 @@ function cancelDraft(){
   draft = null; selection = back || null;
   syncSelection(); renderInspector();
 }
+function reviewChangeAfterEdit(p, summary){
+  if(!p || !summary || !NET.ok || !NET.ai) return;
+  const pid = p.id;
+  apiCall('/api/plans/change', { id: pid, summary: summary, model: S.settings.model || DEFAULT_MODEL }, { timeout: 90000 }).then(function(r){
+    if(!r || !r.ok) return;
+    if(r.plan){ const k = S.plans.findIndex(x => x.id === pid); if(k >= 0){ S.plans[k] = r.plan; normalize(S); saveLocal(); } }
+    const added = r.added || [];
+    if(!added.length) return;
+    markFreshAdded(added);
+    renderSidebarList(); renderTopbar();
+    const cur = plan();
+    if(S.ui.view === 'plan' && cur && (cur.id === pid || (cur.master && (cur.members || []).includes(pid)))){
+      renderStagePlan({ animate: false, keepScroll: true }); renderInspector(); syncSelection();
+    }
+    if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
+    toast(added.length + ' thing' + (added.length === 1 ? '' : 's') + ' to look at after your change.');
+  }).catch(function(){});
+}
+function intentChangeSummary(beforeNeed, beforeLimits, afterNeed, afterLimits){
+  const parts = [];
+  if(beforeNeed !== afterNeed) parts.push('Goal rewritten to: “' + afterNeed + '”');
+  const b = (beforeLimits || []).map(x => x.text), a = (afterLimits || []).map(x => x.text);
+  b.filter(x => a.indexOf(x) < 0).forEach(x => parts.push('Limit removed: “' + x + '”'));
+  a.filter(x => b.indexOf(x) < 0).forEach(x => parts.push('Limit added: “' + x + '”'));
+  return parts.join('; ');
+}
 function saveDraft(){
   if(!draft) return;
-  const p = plan(); const k = draft.kind;
+  const k = draft.kind;
+  const p = (draft.planId && S.plans.find(x => x.id === draft.planId)) || plan();
+  if(!p){ return; }
+  const inOther = (x) => p !== plan() && x;
   if(k === 'editDecision'){
     if(!draft.title.trim()){ toast('A decision needs a title.'); return; }
     const fd = findDecision(p, draft.id); if(!fd) return;
     const d = fd.dec;
+    const before = { title: d.title, why: d.why, detail: d.detail, ass: d.assumptions.map(a => a.text).join(' | '), nc: d.notChosen.map(n => n.text).join(' | ') };
     d.title = clean(draft.title, 90);
     d.why = clean(draft.why, 200);
     d.detail = clean(draft.detail, 600);
@@ -2035,7 +2544,14 @@ function saveDraft(){
     }));
     d.notChosen = draft.notChosen.filter(n => n.text.trim()).map(n => ({ text: clean(n.text, 60), why: clean(n.why, 110) }));
     d.editedAt = nowISO();
-    draft = null; commit(); toast('Decision saved.');
+    const ch = [];
+    if(before.title !== d.title) ch.push('The decision is now called “' + d.title + '” (was “' + before.title + '”).');
+    if(before.why !== d.why) ch.push('Its reason was rewritten to: “' + d.why + '”.');
+    if(before.detail !== d.detail) ch.push('Its detail was edited.');
+    if(before.ass !== d.assumptions.map(a => a.text).join(' | ')) ch.push('It now assumes: ' + (d.assumptions.map(a => a.text).join(' | ') || 'nothing') + '.');
+    if(before.nc !== d.notChosen.map(n => n.text).join(' | ')) ch.push('Its rejected options are now: ' + (d.notChosen.map(n => n.text).join(' | ') || 'none') + '.');
+    draft = null; p.updatedAt = nowISO(); commit(); toast('Decision saved.');
+    if(ch.length && !p.master) reviewChangeAfterEdit(p, 'Decision “' + d.title + '” changed: ' + ch.join(' '));
   } else if(k === 'addDecision'){
     if(!draft.title.trim()){ toast('Name the decision in a few words.'); return; }
     const b = p.branches.find(x => x.id === draft.branchId); if(!b) return;
@@ -2045,7 +2561,9 @@ function saveDraft(){
       notChosen: []
     };
     b.decisions.push(nd);
-    selection = { type: 'decision', id: nd.id }; draft = null;
+    const other = inOther(true);
+    selection = { type: 'decision', id: nd.id }; if(other) selection.planId = p.id; draft = null;
+    p.updatedAt = nowISO();
     commit({ focusId: nd.id });
     toast('Step added — it sits after the step above it.');
   } else if(k === 'newBranch'){
@@ -2055,24 +2573,30 @@ function saveDraft(){
     p.branches.push({
       id: bid, name: clean(draft.name, 50), forkDecisionId: draft.forkId, status: 'active',
       closedReason: null, closedAt: null, reopenedAt: null,
-      forkedFromOption: draft.forkOption || null,
+      forkedFromOption: draft.forkOption || null, inferred: false,
       decisions: [{ id: did, title: clean(draft.title, 90), date: nowISO(), why: clean(draft.why, 200), detail: '', assumptions: [], notChosen: [] }]
     });
     const wasGoal = draft.forkId === '@goal', wasOpt = !!draft.forkOption;
-    selection = { type: 'decision', id: did }; draft = null;
+    const other = inOther(true);
+    selection = { type: 'decision', id: did }; if(other) selection.planId = p.id; draft = null;
+    p.updatedAt = nowISO();
     commit({ focusId: did });
     toast(wasGoal ? 'Parallel path created from the goal.' : wasOpt ? 'Parallel path created from the rejected option.' : 'Parallel path created — it runs beside the other paths.');
   } else if(k === 'editIntent'){
     if(!draft.need.trim()){ toast('The goal needs a sentence.'); return; }
+    const bNeed = p.intent.need, bLim = p.intent.limits.map(l => ({ text: l.text }));
     p.intent.need = clean(draft.need, 320);
-    p.intent.limits = draft.limits.filter(l => l.text.trim()).map(l => ({ id: l.id || uid('l'), text: clean(l.text, 70) }));
+    p.intent.limits = draft.limits.filter(l => l.text.trim()).map(l => ({ id: l.id || uid('l'), text: clean(l.text, 100) }));
     p.intent.updatedAt = nowISO();
-    draft = null; commit(); toast('Goal saved.');
+    draft = null; p.updatedAt = nowISO(); commit(); toast('Goal saved.');
+    const ch = intentChangeSummary(bNeed, bLim, p.intent.need, p.intent.limits);
+    if(ch) reviewChangeAfterEdit(p, ch);
   } else if(k === 'closeBranch'){
     if(!draft.reason.trim()){ toast('Write why this path stops.'); return; }
     const b = p.branches.find(x => x.id === draft.branchId); if(!b) return;
-    b.status = 'closed'; b.closedAt = nowISO(); b.closedReason = clean(draft.reason, 200); b.reopenedAt = null;
-    draft = null; commit(); toast('Path closed — its reason stays on the tree.');
+    b.status = 'closed'; b.closedAt = nowISO(); b.closedReason = clean(draft.reason, 200); b.reopenedAt = null; b.inferred = false;
+    draft = null; p.updatedAt = nowISO(); commit(); toast('Path closed — its reason stays on the tree.');
+    reviewChangeAfterEdit(p, 'Path “' + b.name + '” was closed: ' + b.closedReason);
   }
 }
 function draftAddAss(){ if(!draft || !draft.assumptions) return; draft.assumptions.push({ id: null, text: '', due: '', checked: null }); renderInspector(); const els = $$('#inspector [data-arr="assumptions"][data-sub="text"]'); if(els.length) els[els.length - 1].focus(); }
@@ -2123,25 +2647,7 @@ async function aiChat(messages, opts){
   return parseJsonLoose(content);
 }
 
-const CHALLENGER_SYSTEM = [
-  'You are the Challenger inside the "Living Plans" app.',
-  'A plan has a GOAL, LIMITS, a MAIN PATH of decisions, and BRANCHES (some closed with a reason).',
-  'Each decision also lists the options the owner rejected ("Instead of").',
-  'Flag only things that could change a decision. Staying quiet is normal: return 0 findings when nothing could change a choice.',
-  'Rules:',
-  '- Return 0 to 2 findings. Never pad.',
-  '- "target" must be a key from the plan: "intent", "dN" (a main decision), "dN.oM" (an option the owner rejected at that decision), "bN" (a branch), "bN.M" (a decision on a branch) or "bN.M.oK" (an option on a branch decision).',
-  '- The most valuable finding names a rejected option that now looks like the better choice — point at that option and say plainly why, with what to check ("Reconsider X: ...").',
-  '- "short" is the line shown on the decision card: max 60 characters, plain words, a sharp question or next check.',
-  '- "text" is the full finding: max 220 characters, one sharp point with its reason.',
-  '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening.',
-  '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3, b1 or d2.o1 inside "text" or "short".',
-  '- If a finding depends on an outside fact (a price, a limit, a rule), phrase it as something to check, not as a fact.',
-  '- Never give generic advice, praise, summaries or questions already answered in the plan.',
-  '- Do not repeat existing open or resolved findings.',
-  '- Use TODAY only when timing matters.',
-  'Reply with JSON only: {"findings":[{"target":"...","short":"...","text":"..."}]}'
-].join('\n');
+const CHALLENGER_SYSTEM = "You are the Challenger inside the \"Living Plans\" app.\nA plan has a GOAL, LIMITS, a MAIN PATH of decisions (d1, d2 ...), BRANCHES (b1, b2 ...; some closed with a reason) and, on each decision, the options the owner rejected (\"Instead of\", keys like d2.o1).\nYour one job: say when a DECISION is no longer the right choice, or when a different choice is now better. Nothing else.\nFor each decision ask: is the choice still true \u2014 is there a newer, cheaper, simpler or better way? Did an assumption under it stop being true? Would an option on its \"Instead of\" list now be the better pick?\nSilence is the normal answer. Return 0 findings unless something REAL beats the decision. Never invent a finding because you were asked to look.\nRules:\n- Return 0 to 2 findings. Never pad.\n- \"target\" must be a key from the plan: \"intent\", \"dN\", \"dN.oM\", \"bN\", \"bN.M\" or \"bN.M.oK\".\n- Every finding must do exactly ONE of these, concretely: (a) name a specific alternative that now beats the decision and say why; (b) show with a concrete fact or date why an assumption under the decision is no longer true; (c) say why a closed path should reopen because the reason it closed no longer holds.\n- The strongest target is a rejected option that now looks like the better pick \u2014 target that option key.\n- FORBIDDEN \u2014 never write: add a test, add a check, add a reminder, set a date, narrow the scope, compromise, do a small version, measure or prove something, define criteria, verify with users, or any other process advice; never comment on wording, naming or tone.\n- \"short\": max 52 characters, the point itself in plain words. No rhetorical questions.\n- \"text\": max 190 characters \u2014 one plain sentence naming the concrete reason or alternative (subject + what changed + the better choice).\n- Write to the owner in the second person (\"you\"). Never mention plan keys in \"short\" or \"text\".\n- Outside facts (a price, a release, a rule) must be stated as something to verify, not as a fact.\n- Do not repeat existing open or resolved findings.\n- Never use the word \"calm\" (banned).\nReply with JSON only: {\"findings\":[{\"target\":\"...\",\"short\":\"...\",\"text\":\"...\"}]}";
 
 function planForAI(p, focus){
   if(focus) return focusedPlanForAI(p, focus);
@@ -2403,7 +2909,7 @@ async function recheckCurrent(){
 }
 async function recheckScoped(scope, id){
   if(checking) return;
-  const p = plan(); if(!p) return;
+  const p = selPlan(); if(!p) return;
   const pid = p.id;
   const focus = scope === 'intent' ? { type: 'intent' } : { type: scope, id: id };
   const selKey = scope === 'intent' ? 'intent' : (scope + ':' + id);
@@ -2430,8 +2936,9 @@ async function recheckScoped(scope, id){
   SCR = { key: selKey, n: (res.added || []).length, what: what, error: res.aiError || null,
           msg: (!res.aiError && !aiAvailable()) ? 'Built-in checks found nothing new.' : null };
   renderSidebarList(); renderTopbar();
+  const curP = plan();
   const stillHere = S.plans.some(x => x.id === pid);
-  if(S.ui.view === 'plan' && S.ui.planId === pid && stillHere){
+  if(S.ui.view === 'plan' && curP && (S.ui.planId === pid || (curP.master && (curP.members || []).includes(pid))) && stillHere){
     renderStagePlan({ animate: false, keepScroll: true });
     renderInspector(); syncSelection();
     if(res.added && res.added.length) toast(res.added.length + ' finding' + (res.added.length === 1 ? '' : 's') + ' on this ' + what + '.');
@@ -2546,7 +3053,7 @@ function closeMenu(){ menuOpen = false; $('#sideMenu').classList.remove('open');
 function closePlanMenu(){ planMenuOpen = false; const m = $('#planMenu'); if(m) m.classList.remove('open'); }
 function openPlan(id){
   if(!S.plans.some(p => p.id === id)) return;
-  S.ui.view = 'plan'; S.ui.planId = id; selection = null; draft = null; save();
+  S.ui.view = 'plan'; S.ui.planId = id; selection = null; draft = null; ghostAi = null; mapHighlightOff(); save();
   closeSidebar(); closeMenu(); closePlanMenu(); closeSheet();
   renderSidebarList(); renderTopbar();
   renderStagePlan({ animate: true, scrollTop: 0 });
@@ -2558,6 +3065,52 @@ function openInbox(){
   renderSidebarList(); renderTopbar();
   renderStageInbox();
   syncSelection(); renderInspector(); syncHash();
+}
+let lastDelete = null;
+function askDeleteDecision(id){
+  closePlanMenu();
+  const p = selPlan() || plan(); if(!p) return;
+  const fd = findDecision(p, id); if(!fd) return;
+  modalState = { kind: 'deleteDecision', planId: p.id, decId: id };
+  renderModal(); $('#modalBackdrop').classList.add('open');
+  setTimeout(() => { const el = $('#modalBackdrop [data-act="confirmDeleteDecision"]'); if(el) el.focus(); }, 90);
+}
+function confirmDeleteDecision(){
+  if(!modalState || modalState.kind !== 'deleteDecision') return;
+  const p = S.plans.find(x => x.id === modalState.planId);
+  const fd = p ? findDecision(p, modalState.decId) : null;
+  if(!p || !fd){ closeModalHard(); return; }
+  lastDelete = { planId: p.id, planJson: JSON.stringify(p) };
+  const b = fd.br, idx = fd.idx, dec = fd.dec;
+  const prev = idx > 0 ? b.decisions[idx - 1] : null;
+  const fallbackFork = prev ? prev.id : (b.forkDecisionId || '@goal');
+  p.branches.forEach(x => { if(x.forkDecisionId === dec.id) x.forkDecisionId = fallbackFork; });
+  p.findings = p.findings.filter(f => f.targetId !== dec.id);
+  b.decisions.splice(idx, 1);
+  let removedBranch = false;
+  if(b.forkDecisionId && !b.decisions.length){
+    removedBranch = true;
+    p.branches = p.branches.filter(x => x.id !== b.id);
+    p.findings = p.findings.filter(f => !(f.targetType === 'branch' && f.targetId === b.id));
+    p.branches.forEach(x => { if(x.forkDecisionId === b.id) x.forkDecisionId = '@goal'; });
+  }
+  if(selection && selection.type === 'decision' && selection.id === dec.id){ selection = null; }
+  if(ghostAi && ghostAi.planId === p.id) ghostAi = null;
+  draft = null; closeModalHard();
+  p.updatedAt = nowISO();
+  commit();
+  toast(removedBranch ? 'Decision deleted — its empty path went too.' : 'Decision deleted.', { act: 'undoDeleteDecision', label: 'Undo' });
+  if(p !== plan() || true) reviewChangeAfterEdit(p, 'Decision “' + dec.title + '” was deleted from the plan.' + (removedBranch ? ' Its path had no other decisions and was removed too.' : '') + ' Paths that forked from it now fork from ' + (prev ? 'the previous step' : 'the goal') + '.');
+}
+function undoDeleteDecision(){
+  if(!lastDelete) return;
+  const k = S.plans.findIndex(x => x.id === lastDelete.planId);
+  if(k < 0) return;
+  S.plans[k] = JSON.parse(lastDelete.planJson);
+  lastDelete = null; draft = null; selection = null;
+  normalize(S); save();
+  renderSidebarList(); renderTopbar(); renderStagePlan({ animate: false, keepScroll: true }); syncSelection(); renderInspector();
+  toast('Decision restored.');
 }
 function askDeletePlan(){
   closePlanMenu();
@@ -2618,6 +3171,7 @@ function renderModal(){
       '<div class="field"><label>Plan name</label><input class="input" data-mf="title" value="' + esc(modalState.title) + '" placeholder="e.g. AI bots for small businesses" autocomplete="off"></div>' +
       '<div class="field"><label>The goal, in plain words</label><textarea class="input" data-mf="need" rows="3" placeholder="e.g. Sell digital products for passive income — starting with simple AI bots.">' + esc(modalState.need) + '</textarea></div>' +
       '<div class="field"><label>Limits <span class="opt">one per line · optional</span></label><textarea class="input" data-mf="limits" rows="3" placeholder="e.g. €300 to start&#10;About 1 hour a day&#10;No custom client work">' + esc(modalState.limits) + '</textarea></div>' +
+      (S.plans.filter(x => !x.master).length ? '<div class="field"><label>Link existing plans <span class="opt">optional — a plan that gathers others is a master plan</span></label><div class="memberpick">' + S.plans.filter(x => !x.master).map(x => '<label class="mchk"><input type="checkbox" data-mf="member" value="' + x.id + '"><span>' + esc(x.title) + '</span></label>').join('') + '</div><div class="hintline">Ticked plans appear around this plan\'s goal; editing anything here edits that plan.</div></div>' : '') +
       '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="createPlan">Create plan</button></div>' +
     '</div>';
   } else if(k === 'settings'){
@@ -2656,7 +3210,7 @@ function renderModal(){
       '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
       '<div class="m-eyebrow">' + ic('sparkle') + '<span>Example plans</span></div>' +
       '<h2>Restore the example plans?</h2>' +
-      '<p class="lead">This replaces your plans with the four example plans. Your AI and server settings stay as they are.</p>' +
+      '<p class="lead">This replaces your plans with the six example plans. Your AI and server settings stay as they are.</p>' +
       '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="confirmReset">Restore examples</button></div>' +
     '</div>';
   } else if(k === 'about'){
@@ -2667,9 +3221,27 @@ function renderModal(){
       '<div class="about">' +
         '<p><b>What this is.</b> A goal at the top, the choices you made down the middle, the options you ignored on each card, and every closed path with its reason. The Challenger flags only what could change a choice.</p>' +
         '<p><b>What runs where.</b> Served by your Living Plans server, plans, sessions and AI live on the VPS — the same plans from every device. Opened as a single file, plans stay in this browser and your DeepSeek key, set in Settings, is called directly from this page.</p>' +
-        '<p><b>Demo data.</b> The four example plans are samples. Restore them any time from the menu.</p>' +
+        '<p><b>Demo data.</b> The six example plans are samples. Restore them any time from the menu.</p>' +
       '</div>' +
       '<div class="m-foot"><button class="btn" data-act="exportPlans">Export JSON</button><button class="btn primary" data-act="closeModal">Close</button></div>' +
+    '</div>';
+  } else if(k === 'deleteDecision'){
+    const p = S.plans.find(x => x.id === modalState.planId);
+    const fd = p ? findDecision(p, modalState.decId) : null;
+    const dec = fd ? fd.dec : null;
+    const br = fd ? fd.br : null;
+    const others = br ? br.decisions.length - 1 : 0;
+    const forked = p && dec ? p.branches.filter(x => x.forkDecisionId === dec.id).length : 0;
+    let note = 'The decision and its findings are removed.';
+    if(others > 0) note += ' The decisions after it stay and move up one step.';
+    if(forked > 0) note += ' ' + forked + ' path' + (forked === 1 ? '' : 's') + ' that forked from it now fork from ' + (fd.idx > 0 ? 'the previous step.' : 'the goal.');
+    if(br && br.forkDecisionId && others === 0) note += ' It is the only decision on its path, so the path goes too.';
+    html = '<div class="modal" role="dialog" aria-modal="true" aria-label="Delete decision">' +
+      '<button class="icon-btn modal-x" data-act="closeModal" aria-label="Close">' + ic('x') + '</button>' +
+      '<div class="m-eyebrow">' + ic('trash') + '<span>Delete decision</span></div>' +
+      '<h2>Delete “' + esc(dec ? dec.title : 'this decision') + '”?</h2>' +
+      '<p class="lead">' + esc(note) + ' You can undo right after.</p>' +
+      '<div class="m-foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn danger" data-act="confirmDeleteDecision">Delete decision</button></div>' +
     '</div>';
   } else if(k === 'deletePlan'){
     const p = S.plans.find(x => x.id === modalState.planId);
@@ -2688,20 +3260,22 @@ function createPlan(){
   const title = clean(modalState.title, 90), need = clean(modalState.need, 320);
   if(!title){ toast('Give the plan a name.'); const el = $('#modalBackdrop [data-mf="title"]'); if(el) el.focus(); return; }
   if(!need){ toast('Write the goal in one sentence.'); const el = $('#modalBackdrop [data-mf="need"]'); if(el) el.focus(); return; }
-  const limits = modalState.limits.split('\n').map(s => clean(s, 70)).filter(Boolean).map(t => ({ id: uid('l'), text: t }));
+  const limits = modalState.limits.split('\n').map(s => clean(s, 100)).filter(Boolean).map(t => ({ id: uid('l'), text: t }));
+  const members = (modalState.kind === 'newPlan' ? $$('#modalBackdrop [data-mf="member"]:checked') : []).map(el => el.value).filter(id => S.plans.some(x => x.id === id));
+  const isMaster = members.length > 0;
   const p = {
     id: uid('p'), title: title,
     intent: { need: need, limits: limits, createdAt: nowISO(), updatedAt: nowISO(), recheckBy: null },
     createdAt: nowISO(), updatedAt: nowISO(), lastCheckedAt: null,
     branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: [] }],
-    findings: []
+    findings: [], master: isMaster, members: members, pins: {}
   };
   S.plans.unshift(p);
-  S.ui.view = 'plan'; S.ui.planId = p.id; selection = null; draft = null;
+  S.ui.view = 'plan'; S.ui.planId = p.id; S.ui.planView = 'map'; mapZoomPlan = ''; selection = null; draft = null;
   save(); closeModalHard();
   renderSidebarList(); renderTopbar(); renderStagePlan({ animate: true, scrollTop: 0 }); syncSelection(); renderInspector();
-  toast('Plan created — add its first decision.');
-  startAddDecision('main');
+  toast(isMaster ? 'Master plan created — edit anything here, it changes that plan.' : 'Plan created — add its first decision.');
+  if(!isMaster) startAddDecision('main');
 }
 function confirmReset(){
   const st = S.settings;
@@ -2941,7 +3515,7 @@ async function draftFromSession(){
         'Write in English, in plain everyday words the owner will still recognise a month from now.',
         'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects and assumes — in their own terms. The assistant is only context: keep its suggestions only where the owner accepted or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands or code details into the plan unless the owner adopted them.',
         'Put yourself in the owner\'s place: a month later they should nod at every line — nothing they would not understand or never said. Deduce where they are heading.',
-        'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, with "after": 0 when it does not depend on an earlier choice (the normal case — most choices are independent and run in parallel), or the 1-based number of the earlier decision it truly depends on. A real dependency means the later choice could not have been made, or makes no sense, without the earlier CHOICE — not merely without the product existing. Two features, fixes or aspects of the same product are SIBLINGS (both "after": 0, or both forked at the step where that work started), never a chain. Merely being later in time, on the same topic or part of the same project is NOT a dependency — write 0. Self-check: could this decision have been made even if the earlier decision had gone differently? If yes → 0. Typically 85%+ of decisions have "after": 0; chains of 2 are fine; a chain of 3+ needs a real reason.',
+        'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, with "after": 0 when it does not depend on an earlier choice (the normal case — most choices are independent and run in parallel), or the 1-based number of the earlier decision it truly depends on. A real dependency means the later choice could not have been made, or makes no sense, without the earlier CHOICE — not merely without the product existing. Two features, fixes or aspects of the same product are SIBLINGS (both "after": 0, or both forked at the step where that work started), never a chain. Merely being later in time, on the same topic or part of the same project is NOT a dependency — write 0. Self-check: could this decision have been made even if the earlier decision had gone differently? If yes → 0. Do NOT force either way: a real plan mixes short real chains (e.g. "Rent the shop" after "Choose the location") with many parallel choices; zero chains is fine when nothing truly depends. Naming the app, choosing a host, buying a domain, publishing, opening an account, a feature or a fix are never dependencies on another choice (write 0). Never chain by topic.',
         'Shape of the JSON:',
         '- "title": plan name, max 6 words, as the owner would say it.',
         '- "goal": one sentence from the owner\'s point of view. Max 160 characters.',
@@ -2950,6 +3524,8 @@ async function draftFromSession(){
         '- "branches": 0 to 6 DROPPED routes (not independent decisions — those go in "decisions"): alternatives the owner tried and dropped, AND routes the sessions show were silently abandoned. Each: "name" (max 40), "forkAfter" (1-based number of the decision it split from, 0 for the goal), "status": "closed" with "closedReason" (max 160: the owner\'s reason in their words, OR — when you deduced the drop yourself — a plain observation of what happened and when, e.g. "Asked about X on 14 Nov, then dropped it; work moved to Y. No reason was given."), "inferred" (true ONLY when you deduced the drop; false or omitted when the owner said why), "decisions" (1–3, same shape without "after").',
         'READ BETWEEN THE LINES — ABANDONED ROUTES. Owners rarely say "I gave up on X". Look for a thread the owner asked about, tried or leaned toward and then never came back to: they asked about a framework, a price, a supplier or a route, then the work continued on something else; an option stops appearing; a question stays unanswered while another route is pursued. When the sessions show that clearly, record it as a closed branch with "inferred": true and the observation as the reason. Never invent a drop — only when the sessions visibly show it.',
         'READ FOR WHAT WAS NEVER SAID — abandoned routes. Scan the transcript for an option the owner looked into or asked about (a host, a tool, a price, a supplier, a route) that then disappears without a stated reason while the owner moves on. Add it as a closed branch with "inferred": true and the observed drop as the reason, e.g. owner asks about Cloudflare Pages, then puts it on GitHub Pages and never mentions Cloudflare again → {name:"Host on Cloudflare Pages", forkAfter:0, status:"closed", inferred:true, closedReason:"Asked about Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason was given."}. Never invent a drop, never mark a stated reason as inferred.',
+        'SUPERSEDED CHOICES: when a later decision replaces an earlier one, keep only the final choice and put the replaced one in its "notChosen". Drop temporary debugging and old states.',
+        'BANNED WORD: never write the word "calm" (or "calmly") anywhere.',
         'Leave "branches" empty when the owner dropped no route.',
         'If the transcript has no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.'
@@ -3102,24 +3678,41 @@ function buildPlanFromAI(o){
   }
   const mainPos = new Map(); mainIdx.forEach((i, k) => mainPos.set(i, k));
   const mainDecs = mainIdx.map(i => items[i].d);
-  const groups = new Map();
-  for(let i = 0; i < n; i++){
-    if(mainPos.has(i)) continue;
-    let c = i; const seen = new Set();
-    while(parent[c] !== -1 && !mainPos.has(parent[c]) && !seen.has(c)){ seen.add(c); c = parent[c]; }
-    if(!groups.has(c)) groups.set(c, []);
-    groups.get(c).push(i);
-  }
+  const used = new Set(mainIdx);
   const branchList = [];
-  const keys = Array.from(groups.keys()).sort((a, b) => Math.min.apply(null, groups.get(a)) - Math.min.apply(null, groups.get(b)));
-  for(const key of keys){
-    const idxs = groups.get(key).slice().sort((a, b) => a - b);
-    const p = parent[key];
-    const forkId = (p !== -1 && mainPos.has(p)) ? mainDecs[mainPos.get(p)].id : '@goal';
-    const decs = idxs.map(i => items[i].d);
+  function emitChain(start){
+    const chain = []; let cur = start;
+    while(cur != null && !used.has(cur)){
+      used.add(cur); chain.push(cur);
+      const ks = children[cur].slice().sort((a, b) => (depth[b] - depth[a]) || (a - b)).filter(c => !used.has(c));
+      cur = ks.length ? ks[0] : null;
+    }
+    return chain;
+  }
+  function addBranch(chain, forkId){
+    if(!chain.length) return;
+    const decs = chain.map(i => items[i].d);
     branchList.push({ id: uid('b'), name: clean(decs[0].title, 44) || 'Another path', forkDecisionId: forkId, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, forkedFromOption: null, inferred: false, decisions: decs });
   }
-  for(const raw of (Array.isArray(o.branches) ? o.branches : []).slice(0, 8)){
+  function spawnSides(path){
+    for(const idx of path){
+      const cs = children[idx].slice().sort((a, b) => (depth[b] - depth[a]) || (a - b));
+      for(const c of cs){
+        if(used.has(c)) continue;
+        const ch = emitChain(c);
+        addBranch(ch, items[idx].d.id);
+        spawnSides(ch);
+      }
+    }
+  }
+  spawnSides(mainIdx);
+  for(const r of roots.slice(1)){
+    if(used.has(r)) continue;
+    const ch = emitChain(r);
+    addBranch(ch, '@goal');
+    spawnSides(ch);
+  }
+  for(const raw of (Array.isArray(o.branches) ? o.branches : []).slice(0, 16)){
     if(!raw || typeof raw !== 'object') continue;
     const decs = (Array.isArray(raw.decisions) ? raw.decisions : []).map(mk).filter(Boolean).slice(0, 4);
     if(!decs.length) continue;
@@ -3135,18 +3728,21 @@ function buildPlanFromAI(o){
     id: uid('p'), title: clean(o.title, 70) || 'Plan from a session',
     intent: { need: clean(o.goal, 320) || 'Not written yet — edit the goal.', limits: limits, createdAt: dateISO, updatedAt: dateISO, recheckBy: null },
     createdAt: dateISO, updatedAt: dateISO, lastCheckedAt: null,
-    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: mainDecs }].concat(branchList.slice(0, 14)),
+    branches: [{ id: 'main', name: 'Main path', forkDecisionId: null, status: 'active', closedReason: null, closedAt: null, reopenedAt: null, decisions: mainDecs }].concat(branchList.slice(0, 60)),
     findings: []
   };
 }
 
 /* ── toast ─────────────────────────────── */
 let toastTimer = null;
-function toast(msg){
+function toast(msg, act){
   const el = $('#toast'); if(!el) return;
-  el.textContent = msg; el.classList.add('show');
+  if(act && act.act){
+    el.innerHTML = '<span>' + esc(msg) + '</span><button class="toast-act" data-act="' + esc(act.act) + '">' + esc(act.label || 'Undo') + '</button>';
+  } else el.textContent = msg;
+  el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3800);
+  toastTimer = setTimeout(() => el.classList.remove('show'), act && act.act ? 6500 : 3800);
 }
 
 /* ── events ────────────────────────────── */
@@ -3172,6 +3768,7 @@ function onField(el){
   }
 }
 document.addEventListener('click', function(e){
+  if(mapSuppressClick){ mapSuppressClick = false; return; }
   if(menuOpen && !e.target.closest('.side-foot')) closeMenu();
   if(planMenuOpen && !e.target.closest('.planmenu-wrap')) closePlanMenu();
   const t = e.target.closest('[data-act]');
@@ -3195,8 +3792,8 @@ document.addEventListener('click', function(e){
     case 'draftFromSessions': draftFromSessions(); break;
     case 'connectServer': connectServer(); break;
     case 'disconnectServer': disconnectServer(); break;
-    case 'branchFromNode': selection = { type: 'decision', id: t.dataset.id }; draft = null; syncSelection(); startNewBranch(); break;
-    case 'forkFromOption': { const fd = findDecision(plan(), t.dataset.dec); if(!fd) break; draft = null; startNewBranch({ forkId: t.dataset.dec, optionIx: +t.dataset.ix }); break; }
+    case 'branchFromNode': { const pid = t.dataset.plan || null; selection = { type: 'decision', id: t.dataset.id }; if(pid) selection.planId = pid; draft = null; syncSelection(); startNewBranch({ forkId: t.dataset.id, planId: pid }); break; }
+    case 'forkFromOption': { const pp0 = selPlan(); const fd = findDecision(pp0, t.dataset.dec); if(!fd) break; draft = null; startNewBranch({ forkId: t.dataset.dec, optionIx: +t.dataset.ix, planId: pp0.id }); break; }
     case 'newPathFromGoal': draft = null; startNewBranch({ forkId: '@goal' }); break;
     case 'toggleSidebar': sidebarOpen = !sidebarOpen; $('#sidebar').classList.toggle('open', sidebarOpen); $('#sidebarScrim').classList.toggle('open', sidebarOpen); break;
     case 'closeSidebar': closeSidebar(); break;
@@ -3228,13 +3825,25 @@ document.addEventListener('click', function(e){
     case 'recheckScope': recheckScoped(t.dataset.scope, t.dataset.id || null); break;
     case 'runPass': runPassInbox(); break;
     case 'selectIntent': selectIntent(); break;
-    case 'selectNode': selectBy('decision', t.dataset.id); break;
-    case 'selectBranch': selectBy('branch', t.dataset.id); break;
+    case 'selectNode': selectBy('decision', t.dataset.id, t.dataset.plan || null); break;
+    case 'selectBranch': selectBy('branch', t.dataset.id, t.dataset.plan || null); break;
     case 'closeInspector': closeInspector(); break;
     case 'editDecision': startEditDecision(); break;
     case 'editIntent': startEditIntent(); break;
     case 'branchFrom': startNewBranch(); break;
-    case 'addDecision': startAddDecision(t.dataset.branch || mainBranch(plan()).id); break;
+    case 'addDecision': startAddDecision(t.dataset.branch || mainBranch(plan()).id, t.dataset.plan || null); break;
+    case 'addDecisionCtx': startAddDecision(t.dataset.branch, t.dataset.plan || null); break;
+    case 'aiSerial': aiSuggest('serial', t.dataset.id); break;
+    case 'aiParallel': aiSuggest('parallel', t.dataset.id); break;
+    case 'ghostKeep': ghostKeep(t.dataset.tid, false); break;
+    case 'ghostKeepEdit': ghostKeep(t.dataset.tid, true); break;
+    case 'ghostDrop': ghostDrop(t.dataset.tid); break;
+    case 'ghostKeepAll': ghostKeepAll(); break;
+    case 'ghostDiscard': ghostDiscard(); break;
+    case 'mapTidy': mapTidy(); break;
+    case 'askDeleteDecision': askDeleteDecision(t.dataset.id); break;
+    case 'confirmDeleteDecision': confirmDeleteDecision(); break;
+    case 'undoDeleteDecision': undoDeleteDecision(); break;
     case 'startCloseBranch': startCloseBranch(); break;
     case 'saveDraft': saveDraft(); break;
     case 'cancelDraft': cancelDraft(); break;
@@ -3244,9 +3853,9 @@ document.addEventListener('click', function(e){
     case 'draftDelNc': draftDelNc(+t.dataset.ix); break;
     case 'draftAddLimit': draftAddLimit(); break;
     case 'draftDelLimit': draftDelLimit(+t.dataset.ix); break;
-    case 'selectDecisionJump': selection = { type: 'decision', id: t.dataset.id }; draft = null; syncSelection(); renderInspector(); scrollToEl('.node[data-id="' + t.dataset.id + '"]'); break;
+    case 'selectDecisionJump': { const keepPid = selection && selection.planId; selection = { type: 'decision', id: t.dataset.id }; if(keepPid) selection.planId = keepPid; draft = null; syncSelection(); renderInspector(); scrollToEl('.node[data-id="' + t.dataset.id + '"]'); break; }
     case 'resolveFinding': resolveFinding(t.dataset.fid); break;
-    case 'reopenBranch': { const b = selection && plan() && plan().branches.find(x => x.id === selection.id); if(b) reopenBranch(plan().id, b.id); break; }
+    case 'reopenBranch': { const pp0 = selPlan(); const b = pp0 && selection && pp0.branches.find(x => x.id === selection.id); if(b) reopenBranch(pp0.id, b.id); break; }
     case 'reopenFromFinding': { const loc = locateFinding(t.dataset.fid); if(loc) reopenBranch(loc.p.id, loc.f.targetId); break; }
     case 'openFinding': openFinding(t.dataset.fid); break;
     case 'closeSheet': closeSheet(); break;
@@ -3324,25 +3933,6 @@ window.addEventListener('resize', function(){
   updateInspectorShift(!!(draft || selection));
   refreshCanvasScale();
 });
-if($('#stage')){
-  $('#stage').addEventListener('pointerdown', function(e){
-    if(S.ui.view !== 'plan' || S.ui.planView !== 'map') return;
-    if(e.target.closest('[data-act]')) return;
-    if(e.pointerType === 'mouse' && e.button !== 0) return;
-    mapPan = { x: e.clientX, y: e.clientY, sl: this.scrollLeft, st: this.scrollTop, moved: false };
-  });
-  window.addEventListener('pointermove', function(e){
-    if(!mapPan) return;
-    const dx = e.clientX - mapPan.x, dy = e.clientY - mapPan.y;
-    if(Math.abs(dx) + Math.abs(dy) > 3) mapPan.moved = true;
-    const st = $('#stage'); if(!st) return;
-    st.scrollLeft = mapPan.sl - dx; st.scrollTop = mapPan.st - dy;
-  });
-  window.addEventListener('pointerup', function(){ mapPan = null; });
-  $('#stage').addEventListener('wheel', function(e){
-    if(S.ui.view === 'plan' && S.ui.planView === 'map' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); mapZoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12); }
-  }, { passive: false });
-}
 if(window.ResizeObserver){
   try{
     new ResizeObserver(function(){ refreshCanvasScale(); }).observe($('#stage'));

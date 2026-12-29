@@ -775,7 +775,7 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .disc .dlim{font-size:10.4px;color:#3D3529}
 @media (hover:none){.mnode .madd-btn{opacity:0}}
 @media (max-width:820px){.mnode .madd-btn{opacity:.75}}
-/* v6e: calmer disc + card meta */
+/* v6e: tighter disc + card meta */
 .disc .dlim{display:inline-block;max-width:214px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;line-height:1.5}
 .disc .dlim.more{color:var(--muted);padding:3px 7px}
 .mnode .mmeta:empty{display:none}
@@ -785,3 +785,76 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .mstop .smeta{color:#5A5142}
 .mstop p{color:#2C261C;display:block;-webkit-line-clamp:unset;overflow:visible}
 .mapworld .mstop.selected{border-style:solid;border-color:var(--ink);background:var(--card)}
+
+/* ── v7: interactive map, AI suggestions, master hubs, delete, review ── */
+.mnode .macts{position:absolute;left:50%;bottom:-15px;transform:translateX(-50%);display:flex;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--line-2);background:rgba(253,250,244,.97);box-shadow:0 8px 20px -10px rgba(35,27,16,.4);opacity:0;pointer-events:none;transition:opacity .16s;z-index:3;white-space:nowrap}
+.mnode:hover .macts,.mnode.selected .macts,.mnode:focus-within .macts{opacity:1;pointer-events:auto}
+.mnode .macts button{width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;gap:1px;padding:0;cursor:pointer;transition:background .15s,color .15s}
+.mnode .macts button svg{width:11.5px;height:11.5px}
+.mnode .macts button:hover{background:var(--paper-2);color:var(--ink)}
+.mnode .macts button.magic{color:var(--accent)}
+.mnode .macts button.magic:hover{background:rgba(62,92,69,.12);color:var(--accent)}
+@media (hover:none){.mnode .macts{opacity:0}}
+@media (max-width:820px){.mnode .macts{opacity:.92;pointer-events:auto}}
+
+.map-wires .whit{stroke:transparent;stroke-width:18;fill:none;pointer-events:stroke;cursor:help}
+.map-wires path:not(.whit){pointer-events:none}
+.mapworld.focusing .mnode:not(.rel),.mapworld.focusing .mstop:not(.rel),.mapworld.focusing .mhub:not(.rel),.mapworld.focusing .disc:not(.rel){opacity:.26}
+.mapworld.focusing .map-wires path:not(.whit):not(.rel){opacity:.08 !important}
+.mapworld.focusing .map-wires path.rel{stroke-width:3.2 !important;opacity:1 !important}
+.mw-ai{stroke:#3E5C45;stroke-width:1.9;stroke-dasharray:5 5;opacity:.85}
+.mw-hub{stroke:#7B6A4E;stroke-width:1.9;opacity:.85}
+.mw-hub-dot{fill:#7B6A4E;opacity:.9}
+
+.mapworld .mhub{width:196px;padding:12px 15px 13px;border-radius:16px;background:linear-gradient(180deg,#FBF7EE,#F5EFE2);border-color:#C9BBA0;box-shadow:0 14px 30px -18px rgba(50,38,20,.4)}
+.mapworld .mhub::before{display:none}
+.mhub h4{margin:6px 0 0;font-family:var(--serif);font-weight:500;font-size:16.5px;line-height:1.22;color:var(--ink);letter-spacing:-.008em}
+.mhub .mhub-tag{display:inline-flex;align-items:center;gap:5px;font:700 9px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#7B6A4E}
+.mhub .mhub-tag svg{width:10px;height:10px}
+.mhub .mhub-meta{margin-top:7px;font:500 11px var(--sans);color:var(--muted);display:flex;align-items:center;gap:4px}
+.mhub .mhub-meta svg{width:10px;height:10px}
+.mhub:hover{border-color:var(--ink-2)}
+.disc .dmem{display:inline-flex;align-items:center;gap:5px;margin-top:8px;font:600 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#7B6A4E}
+.disc .dmem svg{width:10px;height:10px}
+
+.mapworld .mnode.gai{background:linear-gradient(180deg,#FBF9F2,#F3F7EF);border:1.5px dashed #6E8B72;box-shadow:0 12px 26px -18px rgba(40,70,45,.5);cursor:default;transform:none}
+.mnode.gai .gai-tag{display:inline-flex;align-items:center;gap:5px;font:700 9px var(--mono);letter-spacing:.13em;color:#3E5C45}
+.mnode.gai .gai-tag svg{width:10px;height:10px}
+.mnode.gai h4{margin-top:6px}
+.mnode.gai .mwhy{font-size:12.3px}
+.mnode.gai .gai-acts{display:flex;gap:5px;margin-top:10px}
+.mnode.gai .gai-acts button{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--line-2);background:var(--card);color:var(--ink-2);font:600 11.5px var(--sans);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.mnode.gai .gai-acts button svg{width:11px;height:11px}
+.mnode.gai .gai-acts .gai-ok{background:#3E5C45;border-color:#3E5C45;color:#F7F3EA}
+.mnode.gai .gai-acts .gai-ok:hover{background:#33503B}
+.mnode.gai .gai-acts .gai-ed{padding:0 7px}
+.mnode.gai .gai-acts .gai-x{padding:0 7px;color:var(--muted)}
+.mnode.gai .gai-acts .gai-x:hover{border-color:#B4543E;color:#B4543E}
+.gai-bar{position:sticky;top:10px;z-index:26;width:max-content;max-width:calc(100% - 24px);margin:10px auto -46px;display:flex;align-items:center;gap:9px;padding:8px 10px 8px 14px;border-radius:999px;border:1px solid #9DB29F;background:rgba(248,251,245,.96);box-shadow:0 14px 30px -18px rgba(30,50,30,.5);font:600 12px var(--sans);color:#2C3F30;backdrop-filter:blur(6px)}
+.gai-bar>svg{width:14px;height:14px;flex:0 0 14px;color:#3E5C45}
+.gai-bar.busy{padding-right:16px}
+.gai-bar .btn{height:28px;padding:0 11px;font-size:12px}
+
+.fromplan{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;padding:4px 10px;border-radius:999px;border:1px solid var(--line-2);background:var(--paper-2);font:600 10.5px var(--sans);color:var(--muted)}
+.fromplan svg{width:11px;height:11px}
+.btn.delbtn{padding:0 11px;color:var(--muted);flex:0 0 auto}
+.btn.delbtn:hover{border-color:#C46A55;color:#B4543E;background:#FBF1EC}
+.toast .toast-act{margin-left:10px;border:1px solid rgba(255,255,255,.42);background:transparent;color:#F6F1E6;font:600 12px var(--sans);padding:3px 10px;border-radius:999px;cursor:pointer}
+.toast .toast-act:hover{background:rgba(255,255,255,.16)}
+.memberpick{display:flex;flex-direction:column;gap:4px;max-height:170px;overflow:auto;margin-top:4px}
+.mchk{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:rgba(253,251,246,.7);font:500 13px var(--sans);color:var(--ink-2);cursor:pointer}
+.mchk:hover{border-color:var(--line-2);background:var(--card)}
+.mchk input{accent-color:var(--accent);margin:0}
+body.map-dragging{cursor:grabbing !important;user-select:none}
+.mapzoom button.tidy{font-size:11px;padding:0 9px;color:var(--muted)}
+/* v7b: master hubs colour-coded, clearer chips */
+.mhub{border-left:4px solid var(--hc,#7B6A4E)}
+.mhub .mhub-tag{color:var(--hc,#7B6A4E)}
+.mw-h0{stroke:#3E5C45;stroke-width:2;opacity:.9}.mw-h0-dot{fill:#3E5C45}
+.mw-h1{stroke:#96642A;stroke-width:2;opacity:.9}.mw-h1-dot{fill:#96642A}
+.mw-h2{stroke:#55548A;stroke-width:2;opacity:.9}.mw-h2-dot{fill:#55548A}
+.mw-h3{stroke:#7A4B63;stroke-width:2;opacity:.9}.mw-h3-dot{fill:#7A4B63}
+.mnode .mmeta .fchip{font-size:9.2px;letter-spacing:.02em}
+/* v7c: hub tint + stronger master links */
+.mhub{background:linear-gradient(180deg, color-mix(in srgb, var(--hc,#7B6A4E) 13%, #FBF7EE), color-mix(in srgb, var(--hc,#7B6A4E) 6%, #F3EDDF));border-left-width:5px}
+.mw-h0,.mw-h1,.mw-h2,.mw-h3{stroke-width:2.2}

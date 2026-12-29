@@ -5,6 +5,7 @@ Stdlib only. Used by lp_server.py (HTTP) and importable directly by the Hermes p
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -98,8 +100,34 @@ def _rel(iso) -> str:
     return "on " + _fmt_date(iso)
 
 
+_BANNED_RE = re.compile(r"\bcalm(?:ly)?\b", re.I)
+
+
+def calmstrip(text):
+    """Remove the banned mood word from any text the app produces or feeds to the model."""
+    if not text or not _BANNED_RE.search(str(text)):
+        return text
+    out = str(text)
+    pairs = [
+        (r"beautiful[,\s]+(?:and\s+)?calm(?:ly)?\b", "beautiful"),
+        (r"\bcalm(?:ly)?\s+and\s+uncluttered\b", "uncluttered"),
+        (r"\bcalm(?:ly)?[,\s]+uncluttered\b", "uncluttered"),
+        (r"\breads?\s+calm(?:ly)?\b", lambda m: "reads clearly" if m.group(0).lower().startswith("reads") else "read clearly"),
+        (r"\bcalm(?:ly)?\s+and\s+", ""),
+        (r"\band\s+calm(?:ly)?\b", ""),
+        (r"\bstay\s+calm(?:ly)?\b", "stay clear"),
+    ]
+    for pat, rep_ in pairs:
+        out = re.sub(pat, rep_, out, flags=re.I)
+    out = re.sub(r"[ \t]*\bcalm(?:ly)?\b[ \t]*,?[ \t]*", " ", out, flags=re.I)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"[ \t]+([,.;:!?])", r"\1", out)
+    out = re.sub(r"([,;:])\s*([,.;:!?])", r"\2", out)
+    return out
+
+
 def clean(v, maxlen=None) -> str:
-    s = re.sub(r"\s+", " ", "" if v is None else str(v)).strip()
+    s = calmstrip(re.sub(r"\s+", " ", "" if v is None else str(v)).strip())
     return s[:maxlen].strip() if maxlen else s
 
 
@@ -361,6 +389,7 @@ def list_sessions(query="", limit=60):
         for (sid, title, source, mcnt, started, last, proj) in rows:
             if source in _SKIP_SOURCES:
                 continue
+            title = calmstrip(title)
             if q and q not in (title or "").lower():
                 continue
             try:
@@ -411,7 +440,7 @@ def read_session_text(sid, max_chars=45000):
         parts = []
         used = 0
         for role, content in msgs:
-            c = re.sub(r"\s+", " ", str(content)).strip()
+            c = calmstrip(re.sub(r"\s+", " ", str(content)).strip())
             if not c:
                 continue
             # skip assistant turns that are only tool chatter
@@ -427,7 +456,7 @@ def read_session_text(sid, max_chars=45000):
         if not parts:
             return None
         return {
-            "id": sid, "title": title or "Untitled session",
+            "id": sid, "title": calmstrip(title) or "Untitled session",
             "date": (_parse_iso(_epoch_iso(started)).strftime("%Y-%m-%d") if started else ""),
             "text": "\n\n".join(parts), "messageCount": len(msgs),
         }
@@ -441,58 +470,55 @@ def read_session_text(sid, max_chars=45000):
 
 CHALLENGER_SYSTEM = "\n".join([
     'You are the Challenger inside the "Living Plans" app.',
-    'A plan has a GOAL, LIMITS, a MAIN PATH of decisions, and BRANCHES (some closed with a reason).',
-    'Each decision also lists the options the owner rejected ("Instead of").',
-    'Flag only things that could change a decision. Staying quiet is normal: return 0 findings when nothing could change a choice.',
+    'A plan has a GOAL, LIMITS, a MAIN PATH of decisions (d1, d2 ...), BRANCHES (b1, b2 ...; some closed with a reason) and, on each decision, the options the owner rejected ("Instead of", keys like d2.o1).',
+    'Your one job: say when a DECISION is no longer the right choice, or when a different choice is now better. Nothing else.',
+    'For each decision ask:',
+    '- Is the choice still true — is there a newer, cheaper, simpler or better way to get the same result?',
+    '- Did an assumption it rests on stop being true (a price, a limit, a release, a date that has passed)?',
+    '- Would an option on its "Instead of" list now be the better pick?',
+    'Silence is the normal answer. Return 0 findings unless something REAL beats the decision. Never invent a finding because you were asked to look.',
     'Rules:',
     '- Return 0 to 2 findings. Never pad.',
-    '- "target" must be a key from the plan: "intent", "dN" (a main decision), "dN.oM" (an option the owner rejected at that decision), "bN" (a branch) or "bN.M" (a decision on a branch), "bN.M.oK" (an option on a branch decision).',
-    '- The most valuable finding names a rejected option that now looks like the better choice — point at that option and say plainly why, with what to check ("Reconsider X: ...").',
-    '- "short" is the line shown on the decision card: max 60 characters, plain words, a sharp question or next check.',
-    '- "text" is the full finding: max 220 characters, one sharp point with its reason.',
-    '- Point at a broken assumption, a missing proof, a cheaper or newer alternative, drift from the goal or limits, or why a closed path may deserve reopening. A path marked [inferred by the drafter] was never explicitly dropped by the owner: it is the gentlest kind of reopening — say the owner never gave a reason.',
-    '- Write to the owner in the second person ("you"). Never mention plan keys like d1, d3, b1 or d2.o1 inside "text" or "short".',
-    '- If a finding depends on an outside fact (a price, a limit, a rule), phrase it as something to check, not as a fact.',
-    '- Never give generic advice, praise, summaries or questions already answered in the plan.',
+    '- "target" must be a key from the plan: "intent", "dN" (main decision), "dN.oM" (a rejected option at that decision), "bN" (a branch) or "bN.M" (a decision on a branch), "bN.M.oK" (an option on a branch decision).',
+    '- Every finding must do exactly ONE of these, concretely:',
+    '  (a) name a specific alternative that now beats the decision and say why; or',
+    '  (b) show with a concrete fact or date why an assumption under the decision is no longer true; or',
+    '  (c) say why a closed path should reopen because the reason it closed no longer holds.',
+    '- The strongest target is a rejected option that now looks like the better pick — target that option key.',
+    '- FORBIDDEN — never write any of these: add a test, add a check, add a reminder, set a date, pick a narrower scope, compromise, do a small version, measure or prove something, define criteria, verify with users, fix wording/naming/tone, or any other process advice. Never suggest the owner should decide, define or measure something. Never comment on title wording or naming.',
+    '- "short": max 52 characters, the point itself in plain words (e.g. "DeepSeek now has X — drop the key?"). No rhetorical questions.',
+    '- "text": max 190 characters — one plain sentence naming the concrete reason or alternative. Write so a busy person gets it in one read: subject + what changed + the better choice.',
+    '- Write to the owner in the second person ("you"). Never mention plan keys (d1, b2, d2.o1) in "short" or "text".',
+    '- Outside facts (a price, a release, a rule) must be stated as something to verify, not as a fact.',
     '- Do not repeat existing open or resolved findings.',
     '- Use TODAY only when timing matters.',
+    '- Never use the word "calm" (banned).',
     'Reply with JSON only: {"findings":[{"target":"...","short":"...","text":"..."}]}',
 ])
 
 
 def _draft_system():
     return "\n".join([
-        'You turn Hermes session transcripts into a "Living Plan": one goal plus a tree of the owner\'s choices.',
-        'Write in English, in plain everyday words the owner will still recognise a month from now.',
-        'THE OWNER IS THE POINT OF VIEW. Record what the OWNER wants, decides, rejects, assumes and leans toward — in their own terms. The assistant is only context: use its suggestions ONLY where the owner accepted them, answered them, or acted on them. Never put the assistant\'s own ideas, tool runs, file names, commands, code details, prompts or process notes into the plan unless the owner explicitly adopted them.',
-        'Put yourself in the owner\'s place: opening this plan later, they should nod at every line — nothing in it should be something they do not understand or never said. Deduce the direction they are heading: where they lean, what they quietly ruled out, what they keep coming back to.',
-        'A decision is a choice the owner made or a position they clearly took. Title it 2 to 7 words, concrete, starting with a verb when it is an action — e.g. "Use WhatsApp, not Telegram".',
-        'Context that is not a decision (facts learned, prices, steps the assistant did alone, tool tips) belongs in the "detail" of the decision it informed — or is left out.',
-        'ONE FLAT LIST OF DECISIONS. Do NOT choose a "main path" yourself: list every choice the owner made in time order, and give each one "after" — 0 when it does not depend on an earlier choice (the normal case: most choices are independent and run in parallel), or the 1-based number of the earlier decision in your list that it truly depends on.',
-        'A real dependency means the later choice could not have been made, or makes no sense, without the earlier CHOICE — not merely without the product existing. Two features, fixes, or aspects of the same product are SIBLINGS (both "after": 0, or both forked at the step where that work started), NEVER a chain: "Save progress locally", "Add a searchable index" and "Add an issue-reporting link" are parallel, not a sequence. Merely being later in time, on the same topic, or part of the same project is NOT a dependency: write 0. If you cannot state the dependency in one short clause, write 0. Self-check: could this decision have been made even if the earlier decision had gone the other way? If yes → write 0. Typically 85% or more of decisions have "after": 0; chains of 2 are fine; a chain of 3+ needs a real reason.',
-        'READ FOR WHAT WAS NEVER SAID — abandoned routes. Before writing the JSON, scan the transcript for an option the owner looked into or asked about (a host, a tool, a supplier, a price, a route) that then disappears without any stated reason while the owner moves on with something else. Ask: did they leave a question hanging and never return to it? Did work continue on a different route? Add such a route as a branch with status "closed", "inferred": true, the observed drop as closedReason (date it when you can), and 1 to 2 decisions describing the route.',
-        'Worked example: the owner asks "Cloudflare or GitHub Pages? What does Cloudflare Pages cost?", then says "OK, let me put it on GitHub Pages today" and never mentions Cloudflare again. Then branches must include: {"name": "Host on Cloudflare Pages", "forkAfter": 0, "status": "closed", "inferred": true, "closedReason": "Asked about Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason was given.", "decisions": [{"title": "Host on Cloudflare Pages", "why": "Asked what Cloudflare Pages would cost"}]}. Never mark an owner-stated reason as inferred, and never invent a drop.',
-        'You may receive SEVERAL sessions about the same goal. Merge them: later sessions can add decisions, correct earlier ones, or close a route. Cover every real choice the owner made; there is NO cap on the count — 3, 12 or 20 are all fine. Do not pad with trivia and do not merge two distinct choices.',
-        'Shape of the JSON:',
+        'You turn extracted conversation notes into ONE "Living Plan" for their owner: one goal, its limits, and a tree of the owner\'s decisions.',
+        'You receive CANDIDATE DECISIONS extracted slice by slice from the owner\'s Hermes sessions (each labelled with its session and date), and DROPPED routes seen in them.',
+        'Write in English, plain everyday words the owner will still recognise a month from now, from the owner\'s point of view. Ignore the assistant\'s own suggestions, process, tool runs, file names and code unless the owner adopted them.',
+        'WHAT TO KEEP: merge duplicates and re-word them clearly; KEEP every choice the owner really made — 8, 15 or 25 decisions are all fine, there is no cap; drop chat, repeated restatements and assistant-only noise. Put them in time order. A decision is a choice the owner made or a position they clearly took; title it 2 to 7 words, verb-first when it is an action (e.g. "Use WhatsApp, not Telegram"). Context that is not a choice goes in "detail" of the decision it informed or is left out.',
+        'SUPERSEDED CHOICES: when a later decision replaces an earlier one (a different host, a different model, a removed feature), keep ONLY the final choice and put the replaced one in its "notChosen" with why. Never keep both as steps. Drop temporary debugging, test runs and old states the owner has moved past.',
+        'SIZE: aim for a readable plan — for a long project typically 12 to 25 decisions; more only when the owner truly made more distinct choices.',
+        'DEPENDENCIES — one flat list; each decision carries "after": 0 when it does not depend on an earlier CHOICE, or the 1-based number of the earlier decision whose OUTCOME it truly presupposes.',
+        'The test for "after N": if the earlier decision had gone another way, would this decision still make sense? If yes, write 0. Do NOT force either way — a real plan mixes short chains (2-3 steps that truly build on each other, e.g. "Rent the shop" after "Choose the location", "Sign the works contract" after "Choose the architect") with many parallel choices. A plan with zero chains is fine when nothing truly depends; a chain of 3+ needs a real reason.',
+        'NOT dependencies (write "after": 0): naming the app or product, buying a domain, choosing a host, publishing, opening an account, picking a font or a colour, adding any feature or fix — these hang off the goal or the decision to build the thing, never off another such choice. Two features, fixes or aspects of the same product are SIBLINGS.',
+        'Never use "after" to group a topic: five choices about the same area with no real dependence are five decisions with "after": 0 (or all five after the same single decision) — never A→B→C→D just because they belong together.',
+        'LIMITS: 0 to 5 hard limits the owner stated or clearly showed (budget, time, refusals). Max 90 characters each. Never turn a decision into a limit.',
+        'DROPPED ROUTES go in "branches", never in "decisions": alternative paths the owner tried and dropped (status "closed", closedReason in the owner\'s words, "inferred": false), OR routes the owner looked into and then silently abandoned — set "inferred": true and write the closedReason as an observation with its date (e.g. "Asked about Cloudflare Pages on 10 Nov, then chose GitHub Pages the same day and never came back to it. No reason was given."). Only when the notes visibly show the drop; never invent one. Each branch: "name" (max 40), "forkAfter" (1-based number of the decision where it splits off, or 0 for the goal), "status": "closed", "closedReason" (max 170), "inferred", "decisions" (1 to 3, same shape without "after").',
+        'SHAPE OF THE JSON:',
         '- "title": plan name, max 6 words, as the owner would say it.',
-        '- "goal": one sentence from the owner\'s point of view — the outcome they want. Max 160 characters.',
-        '- "limits": 0 to 5 hard limits the owner stated or clearly showed (budget, time, things they refuse to do). Max 90 characters each. Never turn a decision into a limit.',
-        '- "decisions": every choice the owner made, in time order. Each:',
-        '    "title": 2 to 7 words, max 60 characters.',
-        '    "why": ONE plain sentence in the owner\'s terms, max 90 characters, ideally a single line.',
-        '    "detail": optional 1 or 2 sentences, max 320 characters.',
-        '    "assumptions": 0 to 4 short things the choice rests on, max 90 characters each.',
-        '    "notChosen": 0 to 4 options that were on the table and rejected, especially good ones the owner seriously weighed: {"text": max 50 chars, "why": max 80 chars}.',
-        '    "after": 0 (independent — the usual case) or the 1-based number of the earlier decision it truly depends on.',
-        '- "branches": 0 to 6 ALTERNATIVE routes the owner tried or seriously weighed and DROPPED (not independent decisions — those are in "decisions"). Each:',
-        '    "name": max 40 characters, the owner\'s words for the route.',
-        '    "forkAfter": the 1-based number of the decision in "decisions" where the route splits off.',
-        '    "status": "closed" (include "closedReason", max 170 characters: the owner\'s reason in their own words; OR — only for an abandoned route you deduced yourself — a plain observation of what happened and when, e.g. "Asked about X on 14 Nov, then dropped it; work moved to Y. No reason was given.").',
-        '    "inferred": true ONLY when you deduced the drop yourself and the owner never stated a reason; false (or omit) when the owner said why.',
-        '    "decisions": 1 to 3 decisions of the dropped route, same shape as above without "after".',
-        'READ BETWEEN THE LINES — ABANDONED ROUTES. Owners rarely say "I gave up on X". Look for a thread the owner asked about, tried or leaned toward and then never came back to: they asked which framework, price, supplier or route, then the work continued on something else; an option stops appearing; a question stays unanswered while another route is pursued. When the sessions show that clearly, add it as a closed branch with "inferred": true, the observed drop (with the date if you have it) as the closedReason, and the route\'s decision(s) in "decisions". If the owner DID state a reason, "inferred" must be false. Never invent a drop — only when the sessions visibly show it.',
-        'Leave "branches" empty when the owner dropped no route.',
-        'If the sessions hold no clear choice, still return the best goal and at least one decision the owner actually took.',
+        '- "goal": one sentence from the owner\'s point of view — the outcome they want. Max 160 characters. Use their vocabulary; never add adjectives they did not use.',
+        '- "limits": [strings], max 5.',
+        '- "decisions": [{"title", "why" (one plain sentence, max 90 chars), "detail" (optional, max 320), "assumptions" (0-4, max 90 each), "notChosen" (0-4 rejected options {"text": max 50, "why": max 80}), "after"}]',
+        '- "branches": [...] as above; empty when nothing was dropped.',
+        'BANNED WORD: never write the word "calm" (or "calmly") anywhere in the output — it is not the owner\'s word.',
+        'If the notes hold no clear choice, still return the best goal and at least one decision the owner actually took.',
         'Reply with JSON only.',
     ])
 
@@ -824,8 +850,8 @@ def _add_finding(p, f, source):
     return nf
 
 
-def recheck_plan(pid, model=None, focus=None):
-    """Run local rules + DeepSeek Challenger on a stored plan (optionally scoped to one decision/branch/intent).
+def recheck_plan(pid, model=None, focus=None, change=None):
+    """Run local rules + DeepSeek Challenger on a stored plan (optionally scoped to one decision/branch/intent, or after an edit).
     Returns (plan, added, ai_error)."""
     p = get_plan(pid)
     if not p:
@@ -833,16 +859,18 @@ def recheck_plan(pid, model=None, focus=None):
     if focus and focus.get("type") not in ("intent", "decision", "branch"):
         raise ValueError("Unknown focus type.")
     added = []
-    for f in local_findings(p):
-        if focus and not _finding_in_focus(p, f, focus):
-            continue
-        added.append(_add_finding(p, f, "rule"))
+    if not change:
+        for f in local_findings(p):
+            if focus and not _finding_in_focus(p, f, focus):
+                continue
+            added.append(_add_finding(p, f, "rule"))
     ai_error = None
     if has_key():
         try:
-            pt = plan_for_ai(p, focus)
+            pt = plan_for_ai(p, focus if not change else None)
             usr = ("Here is the plan:\n\n" + pt["text"]
                    + ("\n\nFOCUS: this check is limited to the focus above. Every finding must target a key inside it." if focus else "")
+                   + ("\n\nTHE OWNER JUST CHANGED THE PLAN:\n" + str(change)[:1200] + "\nOnly if this change makes ANOTHER decision, an option, or the goal wrong, point at that key. Do not comment on the change itself. 0 to 2 findings." if change else "")
                    + "\n\nReturn JSON: {\"findings\":[{\"target\":\"<key from the plan>\",\"short\":\"...\",\"text\":\"...\"}]}. 0 to 2 findings.")
             out = deepseek([
                 {"role": "system", "content": CHALLENGER_SYSTEM},
@@ -859,6 +887,11 @@ def recheck_plan(pid, model=None, focus=None):
         p["updatedAt"] = now_iso()
     upsert_plan(p)
     return p, added, ai_error
+
+
+def review_change(pid, summary, model=None):
+    """After the owner edits the goal or a decision: ask the Challenger whether the change breaks something else."""
+    return recheck_plan(pid, model=model, focus=None, change=clean(summary, 1200))
 
 
 # ───────────────────────── session → plan ─────────────────────────
@@ -896,10 +929,10 @@ def _mk_decision(raw, date=None):
     }
 
 
-def build_plan_from_ai(o, date=None):
+def build_plan_from_ai(o, date=None, sources=None):
     o = o if isinstance(o, dict) else {}
     date_iso = date or now_iso()
-    raw_list = [x for x in (o.get("decisions") or []) if isinstance(x, dict)][:24]
+    raw_list = [x for x in (o.get("decisions") or []) if isinstance(x, dict)][:48]
     items, pos_to_item = [], {}
     for pos, raw in enumerate(raw_list, start=1):
         d = _mk_decision(raw, date_iso)
@@ -937,32 +970,49 @@ def build_plan_from_ai(o, date=None):
         cur = kids[0] if kids else None
     main_pos = {i: k for k, i in enumerate(main_idx)}
     main_decs = [items[i]["d"] for i in main_idx]
-
-    groups = {}
-    for i in range(n):
-        if i in main_pos:
-            continue
-        c, seen = i, set()
-        while parent[c] != -1 and parent[c] not in main_pos and c not in seen:
-            seen.add(c)
-            c = parent[c]
-        groups.setdefault(c, []).append(i)
+    used = set(main_idx)
     branch_list = []
-    for key in sorted(groups.keys(), key=lambda k: min(groups[k])):
-        idxs = sorted(groups[key])
-        p = parent[key]
-        fork_id = main_decs[main_pos[p]]["id"] if (p != -1 and p in main_pos) else "@goal"
-        decs = [items[i]["d"] for i in idxs]
+
+    def _emit_chain(start):
+        chain, cur = [], start
+        while cur is not None and cur not in used:
+            used.add(cur)
+            chain.append(cur)
+            ks = [c for c in sorted(children[cur], key=lambda c: (-depth[c], c)) if c not in used]
+            cur = ks[0] if ks else None
+        return chain
+
+    def _add_branch(chain, fork_id):
+        decs = [items[k]["d"] for k in chain]
+        if not decs:
+            return
         branch_list.append({
             "id": uid("b"), "name": clean(decs[0].get("title"), 44) or "Another path",
             "forkDecisionId": fork_id, "status": "active",
             "closedReason": None, "closedAt": None, "reopenedAt": None,
             "forkedFromOption": None, "inferred": False, "decisions": decs,
         })
-    for raw in (o.get("branches") or [])[:8]:
+
+    def _spawn_sides(path):
+        for idx in path:
+            for c in sorted(children[idx], key=lambda c: (-depth[c], c)):
+                if c in used:
+                    continue
+                ch = _emit_chain(c)
+                _add_branch(ch, items[idx]["d"]["id"])
+                _spawn_sides(ch)
+
+    _spawn_sides(main_idx)
+    for r in roots[1:]:
+        if r in used:
+            continue
+        ch = _emit_chain(r)
+        _add_branch(ch, "@goal")
+        _spawn_sides(ch)
+    for raw in (o.get("branches") or [])[:12]:
         if not isinstance(raw, dict):
             continue
-        decs = [d for d in (_mk_decision(x, date_iso) for x in (raw.get("decisions") or [])[:4]) if d]
+        decs = [d for d in (_mk_decision(x, date_iso) for x in (raw.get("decisions") or [])[:5]) if d]
         if not decs:
             continue
         reason = clean(raw.get("closedReason"), 180)
@@ -980,7 +1030,7 @@ def build_plan_from_ai(o, date=None):
             "closedAt": date_iso if closed else None, "reopenedAt": None,
             "forkedFromOption": None, "inferred": bool(closed and raw.get("inferred")), "decisions": decs,
         })
-    branch_list = branch_list[:14]
+    branch_list = branch_list[:40]
     limits = []
     for x in (o.get("limits") or [])[:5]:
         t = clean(x if isinstance(x, str) else (x or {}).get("text"), 120)
@@ -995,62 +1045,192 @@ def build_plan_from_ai(o, date=None):
         "createdAt": date_iso, "updatedAt": date_iso, "lastCheckedAt": None,
         "branches": [main_branch] + branch_list,
         "findings": [],
+        "sourceSessions": [str(x) for x in (sources or [])],
     }
+
+
+EXTRACT_SYSTEM = "\n".join([
+    'You read ONE SLICE of a conversation between the owner (USER) and their assistant (ASSISTANT), and extract what the OWNER decided. Nothing else.',
+    'Rules:',
+    '- List EVERY choice the owner made, accepted, asked for or clearly adopted in this slice, in order. Be exhaustive: a slice often holds 3 to 12 choices — do not skip small concrete choices (a name, a host, a tool, a price, a feature, a supplier).',
+    '- Each choice: {"title": 2-7 words (verb-first when an action, max 60 chars), "why": one plain sentence in the owner\'s words or "" (max 100), "detail": optional specifics — numbers, names, tools (max 240), "assumptions": 0-2 short strings, "notChosen": 0-2 objects {"text": max 50, "why": max 80}, "quote": the owner\'s shortest words showing the choice (max 120)}.',
+    '- Also list routes the owner looked into and then dropped without a reason: {"name": max 40, "reason": what happened and when + "No reason was given." (max 160), "inferred": true, "decisions": [1-2 choices, same shape as above]}. Set "inferred": false only when the owner stated why they dropped it.',
+    '- Write from the OWNER\'s point of view. Ignore the assistant\'s own suggestions, process, file names, code and tool runs unless the owner adopted them.',
+    '- Only include what the text supports. If the slice has no owner choices, return empty lists.',
+    '- Never use the word "calm" (banned).',
+    'Reply with JSON only: {"decisions":[...],"dropped":[...]}',
+])
+
+
+def _read_session_full(sid, max_chars=300000):
+    """Full USER/ASSISTANT transcript of one session (bounded per message, not chopped early)."""
+    if not STATE_DB.exists():
+        return None
+    try:
+        con = _sessions_conn()
+    except Exception:
+        return None
+    try:
+        row = con.execute("SELECT title, started_at FROM sessions WHERE id=?", (sid,)).fetchone()
+        if not row:
+            return None
+        title, started = row
+        msgs = con.execute(
+            "SELECT role, content FROM messages WHERE session_id=? AND role IN ('user','assistant') "
+            "AND content IS NOT NULL AND TRIM(content)<>'' ORDER BY id ASC", (sid,)).fetchall()
+        parts, used = [], 0
+        for role, content in msgs:
+            c = calmstrip(re.sub(r"\s+", " ", str(content)).strip())
+            if len(c) < 2:
+                continue
+            c = c[:6000]
+            piece = ("USER" if role == "user" else "ASSISTANT") + ": " + c
+            if used + len(piece) > max_chars:
+                break
+            parts.append(piece)
+            used += len(piece) + 2
+        if not parts:
+            return None
+        return {
+            "id": sid, "title": calmstrip(title) or "Untitled session",
+            "date": (_parse_iso(_epoch_iso(started)).strftime("%Y-%m-%d") if started else ""),
+            "text": "\n\n".join(parts), "messageCount": len(msgs),
+        }
+    except Exception:
+        return None
+    finally:
+        con.close()
+
+
+def _chunk_session_text(text, size=20000):
+    """Split a transcript on message boundaries into slices of about `size` chars (2-message overlap)."""
+    blocks = [b for b in re.split(r"\n\n(?=USER: |ASSISTANT: )", text or "") if b.strip()]
+    chunks, cur, cur_len = [], [], 0
+    for b in blocks:
+        if cur and cur_len + len(b) > size:
+            chunks.append("\n\n".join(cur))
+            cur = cur[-2:]
+            cur_len = sum(len(x) for x in cur)
+        cur.append(b)
+        cur_len += len(b)
+    if cur:
+        chunks.append("\n\n".join(cur))
+    return chunks or ([text] if text else [])
+
+
+def _extract_slice(text, sid, idx):
+    h = hashlib.sha1(text.encode("utf-8", "ignore")).hexdigest()[:16]
+    key = f"extract:v3:{sid}:{idx}:{h}"
+    cached, _ = kv_get(key)
+    if isinstance(cached, dict) and ("decisions" in cached or "dropped" in cached):
+        return cached
+    out = deepseek([
+        {"role": "system", "content": EXTRACT_SYSTEM},
+        {"role": "user", "content": "Conversation slice (owner + assistant):\n<<<SLICE\n" + text + "\nSLICE>>>\n\nReturn the JSON."},
+    ], json_mode=True, temperature=0.2, max_tokens=3200, timeout=150)
+    res = {
+        "decisions": out.get("decisions") if isinstance(out.get("decisions"), list) else [],
+        "dropped": out.get("dropped") if isinstance(out.get("dropped"), list) else [],
+    }
+    try:
+        kv_set(key, res)
+    except Exception:
+        pass
+    return res
+
+
+def _collect_candidates(parts):
+    """parts: [(label, sid, text)] -> (candidates, dropped) via parallel slice extraction (cached)."""
+    jobs = []
+    for label, sid, text in parts:
+        for i, ch in enumerate(_chunk_session_text(text)):
+            jobs.append((label, sid, i, ch))
+    results = [None] * len(jobs)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(_extract_slice, ch, sid, i): k for k, (label, sid, i, ch) in enumerate(jobs)}
+        for fut in as_completed(futs):
+            k = futs[fut]
+            try:
+                results[k] = fut.result()
+            except Exception as e:
+                results[k] = {"decisions": [], "dropped": [], "error": str(e)[:120]}
+    candidates, dropped, errors = [], [], []
+    for k, r in enumerate(results):
+        label, sid, i, _ = jobs[k]
+        if r.get("error"):
+            errors.append(r["error"])
+        for d in (r.get("decisions") or [])[:40]:
+            if isinstance(d, dict) and clean(d.get("title")):
+                c = {key: d.get(key) for key in ("title", "why", "detail", "assumptions", "notChosen", "quote")}
+                c["_src"] = label
+                candidates.append(c)
+        for d in (r.get("dropped") or [])[:8]:
+            if isinstance(d, dict) and (clean(d.get("name")) or d.get("decisions")):
+                items = [x for x in (d.get("decisions") or [])[:3] if isinstance(x, dict) and clean(x.get("title"))]
+                dropped.append({
+                    "name": clean(d.get("name"), 60) or clean(items[0].get("title") if items else "", 60),
+                    "reason": clean(d.get("reason") or d.get("closedReason"), 180),
+                    "inferred": bool(d.get("inferred")),
+                    "decisions": [{key: x.get(key) for key in ("title", "why", "detail", "assumptions", "notChosen")} for x in items],
+                    "_src": label,
+                })
+    return candidates, dropped, errors
+
+
+def _synthesize_plan(candidates, dropped, meta):
+    payload = {"candidates": candidates[:220], "dropped": dropped[:30]}
+    usr = (meta + "\n\nCANDIDATE DECISIONS extracted from the sessions, in time order (label = session | date | index):\n"
+           + _trim(json.dumps(payload, ensure_ascii=False), 110000)
+           + "\n\nBuild ONE Living Plan from these candidates: merge duplicates, keep every real choice the owner made, "
+             "assign \"after\" with the dependency test, put dropped routes in \"branches\" (\"inferred\": true only when the owner never gave a reason). "
+             "Return the JSON.")
+    return deepseek([
+        {"role": "system", "content": _draft_system()},
+        {"role": "user", "content": usr},
+    ], json_mode=True, temperature=0.3, max_tokens=8000, timeout=240)
+
+
+def _draft_from_parts(parts, sources, meta, date=None):
+    candidates, dropped, errors = _collect_candidates(parts)
+    if not candidates and not dropped:
+        raise ValueError(errors[0] if errors else "Those sessions did not contain a clear plan.")
+    out = _synthesize_plan(candidates, dropped, meta)
+    plan = build_plan_from_ai(out, date=date, sources=sources)
+    upsert_plan(plan)
+    return plan
 
 
 def draft_from_text(text, language="English", length="short", title_hint=None):
     text = (text or "").strip()
     if len(text) < 40:
         raise ValueError("Paste a session or add a file first.")
-    usr = ((f"Plan title hint: {title_hint}\n" if title_hint else "")
-           + "Extract the Living Plan from these session(s):\n<<<SESSION\n" + _trim(text, 150000) + "\nSESSION>>>")
-    out = deepseek([
-        {"role": "system", "content": _draft_system()},
-        {"role": "user", "content": usr},
-    ], json_mode=True, temperature=0.4, max_tokens=6000, timeout=180)
-    plan = build_plan_from_ai(out)
-    upsert_plan(plan)
-    return plan
+    meta = ("Source: one pasted session" + (f" (title hint: {title_hint})" if title_hint else "") + ".")
+    return _draft_from_parts([("pasted | undated | 1", "paste", text)], [], meta)
 
 
 def draft_from_sessions(session_ids, language="English", length="short"):
-    ids = [str(x) for x in (session_ids or []) if x][:8]
+    ids = [str(x) for x in (session_ids or []) if x][:10]
     if not ids:
         raise ValueError("Pick at least one session.")
-    blocks = []
-    total = 0
-    used = 0
-    latest = None
+    parts, latest, names = [], None, []
     for sid in ids:
-        s = read_session_text(sid)
+        s = _read_session_full(sid)
         if not s:
             continue
         try:
             dt = _parse_iso(s.get("date") or "")
-            if latest is None or dt > latest:
+            if dt and (latest is None or dt > latest):
                 latest = dt
         except Exception:
             pass
-        budget = min(26000, max(8000, 62000 // max(1, len(ids))))
-        block = f"=== SESSION {used + 1} | {s['title']} | {s['date']} ===\n{s['text']}"
-        block = _trim(block, budget)
-        if total + len(block) > 66000:
-            break
-        blocks.append(block)
-        total += len(block)
-        used += 1
-    if not blocks:
+        label = f"{s['title']} | {s['date'] or 'undated'} | {len(parts) + 1}"
+        parts.append((label, sid, s["text"]))
+        names.append(s["title"])
+    if not parts:
         raise ValueError("Those sessions could not be read.")
-    usr = (f"Sessions: {used}.\n"
-           "Extract ONE Living Plan from these sessions — merge them, merge repeated decisions.\n\n"
-           + "\n\n".join(blocks))
-    out = deepseek([
-        {"role": "system", "content": _draft_system()},
-        {"role": "user", "content": usr},
-    ], json_mode=True, temperature=0.4, max_tokens=6000, timeout=180)
-    plan = build_plan_from_ai(out, date=(latest.isoformat() if latest else None))
-    upsert_plan(plan)
-    return plan
+    meta = (f"Source: {len(parts)} session(s): " + "; ".join(names)[:600]
+            + (f". Latest session date: {latest.strftime('%Y-%m-%d')}." if latest else "."))
+    return _draft_from_parts(parts, ids, meta, date=(latest.isoformat() if latest else None))
 
 
 def _sessions_fingerprint():
@@ -1105,6 +1285,105 @@ def candidates(query="", refresh=False):
 
 
 
+CONTINUE_SYSTEM = "\n".join([
+    'You extend a "Living Plan" for its owner. You get the plan, ONE node to continue from (the goal, a decision, or a path), and a MODE.',
+    'MODE serial — propose what comes NEXT on that same path after the chosen decision: 1 decision (2 only when the second genuinely depends on the first). Each must depend on that decision\'s OUTCOME.',
+    'MODE parallel — propose 2 to 3 parallel choices that fork from that same point. They must NOT depend on each other (any order possible); they are sibling choices the owner now faces there.',
+    'Rules:',
+    '- Write in the owner\'s voice, concrete and specific to this plan. No generic advice, no process advice, no "add a test".',
+    '- Never repeat an existing decision, option or path of the plan.',
+    '- Each suggestion: {"title": 2-7 words, max 60 chars, verb-first when an action, "why": one plain sentence, max 100 chars, "detail": optional specifics, max 240 chars, "assumptions": 0-2 short strings, "notChosen": 0-2 objects {"text": max 50, "why": max 80}}.',
+    '- Serial: 1 or 2 items, in order (item 2 may depend on item 1). Parallel: 2 or 3 items, independent of each other.',
+    '- Never use the word "calm" (banned).',
+    'Reply with JSON only: {"suggestions":[{"title":"...","why":"...","detail":"","assumptions":["..."],"notChosen":[]}]}',
+])
+
+
+def _focus_desc(p, focus):
+    f = focus if isinstance(focus, dict) else {}
+    t = f.get("type")
+    if t == "decision":
+        fd = find_decision(p, f.get("id"))
+        if not fd:
+            raise ValueError("Unknown decision.")
+        d = fd["dec"]
+        return f'Decision "{d.get("title")}" — why: {d.get("why") or "-"} — on the path "{fd["br"].get("name")}"'
+    if t == "branch":
+        b = next((x for x in p.get("branches") or [] if x.get("id") == f.get("id")), None)
+        if not b:
+            raise ValueError("Unknown path.")
+        decs = "; ".join(str(d.get("title")) for d in (b.get("decisions") or []))
+        return f'Path "{b.get("name")}" — decisions: {decs or "(empty)"} — status: {b.get("status")}'
+    return "The goal itself (the intent)"
+
+
+def suggest_continue(pid, focus=None, mode="serial"):
+    """Propose temporary next decisions (serial) or sibling choices (parallel) from one node. Nothing is saved."""
+    p = get_plan(pid)
+    if not p:
+        raise KeyError("plan not found")
+    mode = "parallel" if str(mode) == "parallel" else "serial"
+    if not has_key():
+        raise RuntimeError("No DeepSeek key on the server.")
+    pt = plan_for_ai(p)
+    desc = _focus_desc(p, focus)
+    ask = ("Propose the next step(s) on this path (serial)." if mode == "serial"
+           else "Propose 2 to 3 parallel choices forking from this point, independent of each other.")
+    usr = ("Here is the plan:\n\n" + pt["text"] + "\n\nCONTINUE FROM: " + desc + "\nMODE: " + mode
+           + "\n" + ask + "\n\nReturn JSON: {\"suggestions\":[...]}.")
+    out = deepseek([
+        {"role": "system", "content": CONTINUE_SYSTEM},
+        {"role": "user", "content": usr},
+    ], json_mode=True, temperature=0.6, max_tokens=1500, timeout=90)
+    items = out.get("suggestions") if isinstance(out.get("suggestions"), list) else []
+    lim = 2 if mode == "serial" else 3
+    res = []
+    for it in items[:lim + 1]:
+        if not isinstance(it, dict):
+            continue
+        title = clean(it.get("title"), 70)
+        if not title:
+            continue
+        ass = [clean(x if isinstance(x, str) else (x or {}).get("text"), 110) for x in (it.get("assumptions") or [])[:3]]
+        ncs = []
+        for x in (it.get("notChosen") or [])[:3]:
+            if isinstance(x, str):
+                t = clean(x, 60)
+                if t:
+                    ncs.append({"text": t, "why": ""})
+            elif isinstance(x, dict):
+                t = clean(x.get("text"), 60)
+                if t:
+                    ncs.append({"text": t, "why": clean(x.get("why"), 90)})
+        res.append({"title": title, "why": clean(it.get("why"), 120), "detail": clean(it.get("detail"), 300),
+                    "assumptions": [a for a in ass if a], "notChosen": ncs})
+    if not res:
+        raise ValueError("The model suggested nothing usable.")
+    return res[:lim]
+
+
+def _scrub_plan_obj(v):
+    """Recursively remove the banned word from every string in a plan object."""
+    if isinstance(v, str):
+        return calmstrip(v)
+    if isinstance(v, list):
+        return [_scrub_plan_obj(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _scrub_plan_obj(x) for k, x in v.items()}
+    return v
+
+
+def scrub_all_plans():
+    """One-shot: clean the banned word out of every stored plan."""
+    n = 0
+    for pl in list_plans():
+        clean_pl = _scrub_plan_obj(pl)
+        if json.dumps(clean_pl, ensure_ascii=False, sort_keys=True) != json.dumps(pl, ensure_ascii=False, sort_keys=True):
+            upsert_plan(clean_pl)
+            n += 1
+    return n
+
+
 # ───────────────────────── deep scan: topics worth a living plan ─────────────────────────
 
 SCAN_SYSTEM = "\n".join([
@@ -1123,7 +1402,7 @@ SCAN_SYSTEM = "\n".join([
 
 def _session_digest(s):
     """Small cached digest of a session: spread user messages + the last assistant line."""
-    key = f"digest:{s['id']}:{s['messageCount']}"
+    key = f"digest:v2:{s['id']}:{s['messageCount']}"
     cached, _ = kv_get(key)
     if cached and isinstance(cached, dict) and cached.get("text"):
         return cached["text"]
@@ -1139,7 +1418,7 @@ def _session_digest(s):
         return ""
     users, last_assistant = [], ""
     for role, content in rows:
-        c = re.sub(r"\s+", " ", re.sub(r"\[Saif kornava\]|\[Saif\]", "", str(content))).strip()
+        c = calmstrip(re.sub(r"\s+", " ", re.sub(r"\[Saif kornava\]|\[Saif\]", "", str(content))).strip())
         if not c:
             continue
         if role == "user":
