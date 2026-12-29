@@ -743,6 +743,8 @@ function normalize(st){
   if(typeof st.ui.query !== 'string') st.ui.query = '';
   if(!['map', 'plan'].includes(st.ui.planView)) st.ui.planView = 'map';
   if(typeof st.ui.helpSeen !== 'boolean') st.ui.helpSeen = false;
+  if(typeof st.ui.showAll !== 'boolean') st.ui.showAll = false;
+  if(!st.ui.unfold || typeof st.ui.unfold !== 'object') st.ui.unfold = {};
   st.settings = (st.settings && typeof st.settings === 'object') ? st.settings : {};
   st.settings.apiKey = typeof st.settings.apiKey === 'string' ? st.settings.apiKey : '';
   st.settings.serverUrl = typeof st.settings.serverUrl === 'string' ? st.settings.serverUrl : '';
@@ -1401,6 +1403,8 @@ function applyScale(){
 
 /* ── mind map view (v7) ────────────────── */
 const MAP_W = 220, MAP_DISC = 352, MAP_CHAIN = 122, MAP_FORK = 154, MAP_PAD = 54;
+/* readable-map folding: above FOLD_ON countable nodes the map folds fans & chains into "+N more" chips */
+const FOLD_ON = 12, FOLD_FAN = 2, FOLD_FAN_SUB = 1, FOLD_CHAIN = 2, FOLD_CHAIN_OTHER = 1;
 const HUB_COLORS = ['#3E5C45', '#96642A', '#55548A', '#7A4B63'];
 let mapW = 0, mapH = 0, mapScale = 1, mapFit = 1, mapZoom = 1, mapZoomPlan = '', mapPan = null, mapDrag = null;
 let mapSuppressClick = false, mapItemsByKey = null, mapState = null;
@@ -1514,6 +1518,168 @@ function mapModel(p, nested){
   return { all: all, byKey: byKey, rootKids: rootKids };
 }
 
+
+/* ── readable map: fold big fans & long chains into "+N more" chips ── */
+function mapFoldTotals(p){
+  if(p.master){
+    const ids = p.members || [];
+    let total = ids.length;   // hub cards
+    ids.forEach(mid => { const mp = S.plans.find(q => q.id === mid); if(mp && mp.id !== p.id) total += mapFoldTotals(mp).total; });
+    return { total: total, foldOn: total > FOLD_ON };
+  }
+  const decs = (p.branches || []).reduce((k, b) => k + (b.decisions ? b.decisions.length : 0), 0);
+  const stops = (p.branches || []).filter(b => b.status === 'closed').length;
+  return { total: decs, foldOn: (decs + stops) > FOLD_ON };
+}
+function updateMapFoldBar(p){
+  const btn = $('#mapFoldBtn'); if(!btn) return;
+  const t = p ? mapFoldTotals(p) : { total: 0, foldOn: false };
+  if(!t.foldOn || S.ui.showAll === undefined && false){ btn.style.display = 'none'; return; }
+  if(!t.foldOn){ btn.style.display = 'none'; return; }
+  btn.style.display = '';
+  btn.textContent = S.ui.showAll ? 'Show less' : ('Show all ' + t.total);
+  btn.classList.toggle('on', !!S.ui.showAll);
+  btn.title = S.ui.showAll ? 'Fold the map back to the readable view' : ('Show all ' + t.total + ' decisions on the map at once');
+}
+function mapFold(p, model){
+  if(S.ui && S.ui.showAll) return model;
+  const baseN = model.all.filter(n => n.kind === 'dec' || n.kind === 'stop' || n.kind === 'hub').length;
+  if(baseN <= FOLD_ON) return model;
+  const unfold = (S.ui.unfold && S.ui.unfold[p.id]) || {};
+  const opOf = n => n.ownerId ? (S.plans.find(q => q.id === n.ownerId) || p) : p;
+  const nFind = n => {
+    if(n.kind === 'dec') return openOnDecision(opOf(n), n.d).length;
+    if(n.kind === 'stop') return openFindingsFor(opOf(n), 'branch', n.b.id).length;
+    if(n.kind === 'hub') return openFindings(n.plan).length;
+    if(n.kind === 'ghost') return 0;
+    return 0;
+  };
+  const memo = new Map();
+  const stats = n => {
+    if(memo.has(n)) return memo.get(n);
+    const st = { cnt: 0, fnd: 0, date: 0 };
+    memo.set(n, st);
+    const walk = (x, guard) => {
+      if(!x || guard > 80 || x.fold) return;
+      st.cnt++; st.fnd += nFind(x) || 0;
+      if(x.d && x.d.date){ const t = Date.parse(x.d.date) || 0; if(t > st.date) st.date = t; }
+      if(x.kind === 'stop' && x.b && x.b.closedAt){ const t = Date.parse(x.b.closedAt) || 0; if(t > st.date) st.date = t; }
+      if(x.chain) walk(x.chain, guard + 1);
+      (x.forks || []).forEach(f => walk(f, guard + 1));
+    };
+    walk(n, 0);
+    return st;
+  };
+  const mkFoldNode = (parentKey, o) => {
+    const key = o.type === 'chain' ? ('foldc-' + o.branchId + '-' + parentKey) : ('fold-' + parentKey);
+    return { kind: 'fold', key: key, id: key, b: o.b || null, closed: false, chain: null, forks: [], w: 150, h: 0,
+      parentKey: parentKey, edgeKind: o.edgeKind || 'fork', edgeMain: false, edgeClosed: !!o.closed, ai: false,
+      fold: { type: o.type, parent: parentKey, branchId: o.branchId || '', count: o.count, label: o.label, title: o.title || 'Show these', planId: p.id } };
+  };
+  const out = [];
+  const seen = new Set();
+  const add = n => { if(n && !seen.has(n)){ seen.add(n); out.push(n); } };
+
+  // choose which children of a parent stay on the map
+  function pickChildren(parentKey, list, isGoal, isHub){
+    if(unfold[parentKey]) return list.slice();
+    const keep = [], rest = [];
+    list.forEach(c => {
+      if(c.kind === 'add' || c.kind === 'ghost' || c.kind === 'hub' || c.edgeMain) keep.push(c);
+      else rest.push(c);
+    });
+    // flagged paths always stay; then most recent
+    const flagged = rest.filter(c => stats(c).fnd > 0);
+    const plain = rest.filter(c => stats(c).fnd === 0).sort((a, b) => (stats(b).date - stats(a).date) || (stats(b).cnt - stats(a).cnt));
+    const cap = isHub ? 1 : (isGoal ? FOLD_FAN : FOLD_FAN_SUB);
+    const room = Math.max(0, cap - flagged.length);
+    const taken = flagged.concat(plain.slice(0, room));
+    const folded = rest.filter(c => taken.indexOf(c) < 0);
+    if(!folded.length) return keep.concat(taken);
+    const isRoute = !!(isGoal || isHub);
+    const noun = isRoute ? 'route' : 'choice';
+    const f = mkFoldNode(parentKey, {
+      type: 'fan', count: folded.length,
+      label: '+' + folded.length + ' more ' + noun + (folded.length === 1 ? '' : 's'),
+      edgeKind: isGoal ? 'root' : 'fork',
+      closed: folded.every(x => x.edgeClosed),
+      title: 'Show these ' + folded.length + ' more ' + noun + (folded.length === 1 ? '' : 's') + ' on the map'
+    });
+    add(f);
+    return keep.concat(taken).concat([f]);
+  }
+
+  const q = [];
+  const chainShown = {};
+  const roots = pickChildren('intent', model.rootKids, true, false);
+  model.rootKids = roots;
+  roots.forEach(r => { add(r); if(r.kind !== 'fold') q.push(r); });
+  let guard = 0;
+  while(q.length && guard++ < 400){
+    const n = q.shift();
+    // a route shows its first choice; everything after it waits in one "+N more choices" chip.
+    // the main path is never folded, and an unfolded route shows its chain again.
+    if(n.chain && n.kind !== 'fold'){
+      const b = n.b;
+      const bid = b && b.id ? b.id : ('x' + guard);
+      const isMainChain = !n.ownerId && (!!n.edgeMain || !!(b && !b.forkDecisionId));
+      chainShown[bid] = (chainShown[bid] || 0) + 1;
+      const openRoute = isMainChain || unfold['after:' + bid] || unfold['chain:' + bid];
+      if(openRoute){
+        add(n.chain); q.push(n.chain);
+      } else {
+        const below = Math.max(0, (stats(n).cnt || 1) - 1);
+        if(below > 0){
+          const f = mkFoldNode(n.key, {
+            type: 'chain', branchId: bid, count: below, b: b, closed: n.edgeClosed, edgeKind: 'chain',
+            label: '+' + below + ' more choice' + (below === 1 ? '' : 's'),
+            title: 'Show the ' + below + ' more choice' + (below === 1 ? '' : 's') + ' on this route'
+          });
+          n.chain = f; f.parentKey = n.key; f.edgeKind = 'chain';
+          n.forks = [];   // routes from this choice are folded into the same chip
+          add(f);
+        }
+      }
+    }
+    // routes from this choice
+    if(n.forks && n.forks.length){
+      const kids = pickChildren(n.key, n.forks, false, n.kind === 'hub');
+      n.forks = kids;
+      kids.forEach(k => { if(k.kind !== 'fold'){ add(k); q.push(k); } });
+    }
+  }
+  // safety: anything we never visited is dropped from the model
+  const keepKeys = {};
+  out.forEach(n => { keepKeys[n.key] = n; });
+  model.all = out;
+  model.byKey = keepKeys;
+  return model;
+}
+
+/* bring a card into comfortable view — zooms in when the map is too small to read */
+function unfoldedParent(it){ return (it && it.n && it.n.parentKey) || null; }
+function mapFocusKey(key, force){
+  const st = $('#stage');
+  if(!st || !st.classList.contains('mapmode') || !key) return;
+  let it = mapItemsByKey && mapItemsByKey[key];
+  if(!it && key === 'intent' && mapState) it = { X: mapState.sx, Y: mapState.sy };
+  if(!it) return;
+  if(mapScale < 0.9){
+    mapZoom = Math.min(2.4, Math.max(mapZoom, 0.96 / Math.max(0.25, mapFit || 1)));
+    applyMapScale();
+  }
+  const cw = st.clientWidth, ch = st.clientHeight;
+  const vx = it.X * mapScale, vy = it.Y * mapScale;
+  const dx = vx - st.scrollLeft, dy = vy - st.scrollTop;
+  const comfy = dx > cw * 0.16 && dx < cw * 0.8 && dy > ch * 0.2 && dy < ch * 0.8;
+  if(force === true || !comfy){
+    const left = Math.max(0, Math.round(vx - cw / 2));
+    const top = Math.max(0, Math.round(vy - ch / 2));
+    if(document.hidden || !st.scrollTo){ st.scrollLeft = left; st.scrollTop = top; }
+    else st.scrollTo({ left: left, top: top, behavior: 'smooth' });
+  }
+}
+
 /* ── HTML ──────────────────────────────── */
 function mapNodeHTML(p, n){
   const op = n.ownerId ? (S.plans.find(q => q.id === n.ownerId) || p) : p;
@@ -1551,6 +1717,10 @@ function mapNodeHTML(p, n){
   if(n.kind === 'add'){
     return '<button class="ghost-add" data-key="' + n.key + '" data-act="addDecision" data-branch="' + n.b.id + '">' + ic('plus') + '<span>Add the first step</span></button>';
   }
+  if(n.kind === 'fold'){
+    const f = n.fold;
+    return '<button class="mfold' + (f.type === 'chain' ? ' chain' : '') + '" data-key="' + n.key + '" data-act="unfold" title="' + esc(f.title) + '" aria-label="' + esc(f.title) + '">' + '<span>' + esc(f.label) + '</span>' + ic('arrow') + '</button>';
+  }
   const d = n.d, of = openOnDecision(op, d).length;
   const dp = n.ownerId || '';
   const own = !dp || dp === (plan() || {}).id;
@@ -1577,7 +1747,7 @@ function mapDiscHTML(p){
   const fs = need.length <= 70 ? 22 : need.length <= 115 ? 19.5 : need.length <= 165 ? 17.8 : 16;
   const ifnd = openFindingsFor(p, 'intent').length;
   const allLim = p.intent.limits || [];
-  const lims = allLim.slice(0, 3).map(l => '<span class="dlim" title="' + esc(l.text) + '">' + esc(l.text) + '</span>').join('') + (allLim.length > 3 ? '<span class="dlim more" title="' + esc(allLim.slice(3).map(l => l.text).join(' · ')) + '">+' + (allLim.length - 3) + '</span>' : '');
+  const lims = allLim.slice(0, 3).map(l => '<span class="dlim" title="' + esc(l.text) + '">' + esc(l.text) + '</span>').join('') + (allLim.length > 3 ? '<span class="dlim more" title="' + esc(allLim.slice(3).map(l => l.text).join(' · ')) + '">+' + (allLim.length - 3) + '</span>' : '') + (allLim.length ? '<span class="dlim-sum" title="' + esc(allLim.map(l => l.text).join(' · ')) + '">' + allLim.length + ' limit' + (allLim.length === 1 ? '' : 's') + '</span>' : '');
   const mem = p.master ? '<div class="dmem">' + ic('fork') + '<span>Master plan · ' + (p.members || []).length + ' linked</span></div>' : '';
   return '<div class="disc" data-key="intent" data-act="selectIntent" role="button" tabindex="0" aria-label="Open the goal: ' + esc(need) + '">' +
     '<div class="deyebrow"><span>' + (p.master ? 'Master intent' : 'Intent') + '</span><span class="edot"></span></div>' +
@@ -1602,7 +1772,7 @@ function renderStageMap(opts){
   opts = opts || {};
   const p = plan(); const stage = $('#stage');
   if(!p){ stage.innerHTML = stageEmptyHTML(); canvasW = 0; stage.classList.remove('mapmode'); $('#main').classList.remove('showzoom'); return; }
-  const model = mapModel(p);
+  const model = mapFold(p, mapModel(p));
   if(mapZoomPlan !== p.id){ mapZoomPlan = p.id; mapZoom = 1; }
   const samePlan = (mapLastPlanKey === p.id) && mapItemsByKey && mapState && $('#mapWorld');
   const prevPos = samePlan ? snapshotMapPositions() : null;
@@ -1618,6 +1788,7 @@ function renderStageMap(opts){
   mapLastPlanKey = p.id;
   mapAnimate(prevPos, !!opts.animate);
   if($('#mapHelp') && !S.ui.helpSeen) mapHelpSet(true);
+  updateMapFoldBar(p);
   stage.style.scrollBehavior = 'auto';
   if(!opts.keepScroll){ stage.scrollTop = 0; stage.scrollLeft = 0; }
   stage.style.scrollBehavior = '';
@@ -1628,7 +1799,7 @@ function renderStageMap(opts){
 function layoutMap(animate){
   const p = plan(); const world = $('#mapWorld'); const svg = $('#mapWires');
   if(!p || !world || !svg) return;
-  const model = mapModel(p);
+  const model = mapFold(p, mapModel(p));
   const nodes = model.all;
   nodes.forEach(n => {
     const el = world.querySelector('[data-key="' + n.key + '"]');
@@ -1783,9 +1954,9 @@ function mapWireHTML(items, itemByKey, cx0, cy0, discR){
       const mx = (start.x + end.x) / 2 - dy / L * bow, my = (start.y + end.y) / 2 + dx / L * bow;
       d = 'M ' + r10(start.x) + ' ' + r10(start.y) + ' Q ' + r10(mx) + ' ' + r10(my) + ' ' + r10(end.x) + ' ' + r10(end.y);
     }
-    const cls = n.ai ? 'mw-ai' : (typeof n.hubIdx === 'number' ? ('mw-h' + (n.hubIdx % HUB_COLORS.length)) : (n.edgeMain ? 'mw-main' : (n.edgeClosed ? 'mw-closed' : 'mw-br')));
-    let ttl = 'From the goal';
-    if(n.edgeKind !== 'root'){
+    const cls = n.kind === 'fold' ? 'mw-fold' : (n.ai ? 'mw-ai' : (typeof n.hubIdx === 'number' ? ('mw-h' + (n.hubIdx % HUB_COLORS.length)) : (n.edgeMain ? 'mw-main' : (n.edgeClosed ? 'mw-closed' : 'mw-br'))));
+    let ttl = n.kind === 'fold' ? 'More choices — click to show' : 'From the goal';
+    if(n.kind !== 'fold' && n.edgeKind !== 'root'){
       if(par){
         const pn = par.n;
         const nm = (pn.d && pn.d.title) || (pn.plan && pn.plan.title) || (pn.item && pn.item.title) || (pn.b && pn.b.name) || 'the step above';
@@ -1794,7 +1965,7 @@ function mapWireHTML(items, itemByKey, cx0, cy0, discR){
     }
     out.push('<path class="whit" data-child="' + n.key + '" d="' + d + '"><title>' + esc(ttl) + '</title></path>');
     out.push('<path class="' + cls + '" d="' + d + '"/>');
-    if(!n.ai && n.kind !== 'hub'){
+    if(!n.ai && n.kind !== 'hub' && n.kind !== 'fold'){
       if(n.edgeKind === 'root') out.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="4"/>');
       else if(n.edgeKind === 'fork') out.push('<circle class="mp-dot ' + cls + '-dot" cx="' + r10(start.x) + '" cy="' + r10(start.y) + '" r="2.8"/>');
     }
@@ -1838,6 +2009,7 @@ function mapHelpSet(open){
   h.classList.toggle('open', !!open);
   const b = $('#mapHelpBtn'); if(b) b.classList.toggle('on', !!open);
   const mainEl = $('#main'); if(mainEl) mainEl.classList.toggle('help-open', !!open);
+  const sc = document.getElementById('mapHelpScrim'); if(sc) sc.classList.toggle('open', !!open);
   if(open){ S.ui.helpSeen = true; saveLocal(); }
 }
 function mapHelpOpen(){ return !!($('#mapHelp') && $('#mapHelp').classList.contains('open')); }
@@ -1901,6 +2073,7 @@ function applyMapScale(){
   wrap.style.width = Math.round(mapW * s) + 'px';
   wrap.style.height = Math.round(mapH * s) + 'px';
   wrap.style.marginTop = (mapZoom <= 1.001 ? Math.max(8, Math.round((ah - mapH * s) / 2)) : 8) + 'px';
+  world.classList.toggle('tight', s < 0.87);
   const pct = $('#mapZoomPct');
   if(pct) pct.textContent = mapZoom === 1 ? 'Fit' : Math.round(s * 100) + '%';
 }
@@ -3896,8 +4069,36 @@ document.addEventListener('click', function(e){
     case 'recheckScope': recheckScoped(t.dataset.scope, t.dataset.id || null); break;
     case 'runPass': runPassInbox(); break;
     case 'selectIntent': selectIntent(); break;
-    case 'selectNode': selectBy('decision', t.dataset.id, t.dataset.plan || null); break;
-    case 'selectBranch': selectBy('branch', t.dataset.id, t.dataset.plan || null); break;
+    case 'selectNode': selectBy('decision', t.dataset.id, t.dataset.plan || null); if(t.dataset.key) mapFocusKey(t.dataset.key, false); break;
+    case 'selectBranch': selectBy('branch', t.dataset.id, t.dataset.plan || null); if(t.dataset.key) mapFocusKey(t.dataset.key, false); break;
+    case 'unfold': {
+      const p = plan(); const it = mapItemsByKey && mapItemsByKey[t.dataset.key];
+      if(!p || !it || !it.n.fold) break;
+      const f = it.n.fold; const parentKey = f.parent || it.n.parentKey;
+      const before = {}; Object.keys(mapItemsByKey || {}).forEach(k => { before[k] = 1; });
+      S.ui.unfold = S.ui.unfold || {}; const u = (S.ui.unfold[p.id] = S.ui.unfold[p.id] || {});
+      if(f.type === 'chain') u['after:' + f.branchId] = true; else u[f.parent] = true;
+      saveLocal();
+      renderStagePlan({ animate: true, keepScroll: true });
+      let fresh = 0;
+      Object.keys(mapItemsByKey || {}).forEach(k => {
+        if(before[k]) return; const node = mapItemsByKey[k]; const el = node && node.n && node.n.el;
+        if(el && node.n.kind !== 'fold'){ el.classList.add('just'); fresh++; }
+      });
+      if(fresh){ setTimeout(() => { document.querySelectorAll('#mapWorld .just').forEach(el => el.classList.remove('just')); }, 2600); }
+      mapFocusKey(f.type === 'chain' ? (parentKey || unfoldedParent(it)) : f.parent, true);
+      const isRoute = f.label.indexOf('route') >= 0;
+      const unit = isRoute ? 'route' : 'choice';
+      toast('Showing ' + f.count + ' more ' + unit + (f.count === 1 ? '' : 's') + (f.type === 'chain' ? ' on this route' : '') + '.');
+      break;
+    }
+    case 'toggleMapFold': {
+      const p = plan(); S.ui.showAll = !S.ui.showAll;
+      if(p && !S.ui.showAll && S.ui.unfold){ S.ui.unfold[p.id] = {}; }
+      saveLocal(); renderStagePlan({ animate: true, keepScroll: true });
+      toast(S.ui.showAll ? 'Showing every decision on the map.' : 'Showing the readable view — the +N groups are back.');
+      break;
+    }
     case 'closeInspector': closeInspector(); break;
     case 'editDecision': startEditDecision(); break;
     case 'editIntent': startEditIntent(); break;

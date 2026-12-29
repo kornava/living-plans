@@ -11,11 +11,14 @@ Living Plans keeps a goal as a small spec — the **goal** and its **limits** �
 were rejected (*Instead of*). Full reasoning — assumptions, ignored options with reasons, findings —
 is one click away.
 
-**A dark glass map you actually come back to.** Deep navy canvas with a slow aurora wash, the goal in
-a glowing orb, glass decision cards, teal wires between them, amber badges for what the Challenger
-wants checked. Two views: **Map** (default — everything at a glance, drag cards around, zoom with
-`− Fit +` or ⌘/ctrl-wheel) and **Outline** (read it top to bottom). A first-run **How this works**
-dialog (and the `?` in the map bar) explains the four things you can do from a card.
+**A map you can read without zooming.** Warm paper canvas, a slow aurora wash, the goal in a white
+glass orb, crisp decision cards, green wires, amber badges for what the Challenger wants checked. Two
+views: **Map** (default, drag cards around, zoom with `− Fit +` or ⌘/ctrl-wheel) and **Outline** (read
+it top to bottom). A first-run **How this works** dialog (and the `?` in the map bar) explains the
+actions. **Big plans open folded:** the map keeps your line and the newest or flagged routes in view
+and gathers the rest into dashed chips — **+18 more routes**, **+5 more choices** — click a chip to
+open that group (it zooms in and flashes what was revealed), or press **Show all 33** to see
+everything at once.
 
 **Clear names, no jargon.** Hover or select a card and a two-row pill appears under it:
 **Add next step** continues the same line; **Add another path** starts a different way from that
@@ -33,9 +36,11 @@ explains why. It stays quiet unless something could change a choice.
 
 ## What you can do
 
-- **See the shape first:** the **Map** shows the whole plan at a glance — the goal orb, the choices
-  around it, closed routes ending with their reason. Hover a card for its why; click any card (or
-  the orb) for the full reasoning in the side panel.
+- **See the shape first, readable:** the **Map** shows the main line, the most recent or flagged
+  routes, and a fold chip for the rest (`+18 more routes`, `+5 more choices`). Click a chip to open
+  that group — the camera zooms to a readable size and the new cards flash; `Show all 33` in the bar
+  opens the whole map. Clicking a card zooms to it and opens the reasoning in the side panel. Hover a
+  card for its why; click the orb for the goal and its limits.
 - **Read it in Outline:** date + choice + one-line why + *Instead of* chips; an amber Challenger strip
   only when there is something worth saying; closed routes are simply grey.
 - **Four clear actions on every card** (hover or select): **Add next step**, **Add another path**,
@@ -57,6 +62,8 @@ explains why. It stays quiet unless something could change a choice.
   they are settled.
 - **Motion with a safety net:** the single-file app inlines GSAP for the entrance, layout glide,
   suggestion pop and the orb's breath — skipped when the tab is hidden or reduced motion is on.
+- **Small plans stay whole:** under 12 decisions nothing is folded — the house example shows its 9
+  cards and 2 closed routes at once.
 - **Deep-scan your sessions:** *Draft from sessions → Scan all sessions* — DeepSeek reads **every**
   Hermes session with high reasoning and suggests the topics worth a plan, even when a topic is
   scattered across several sessions (or lives in one long session). Each topic shows its evidence:
