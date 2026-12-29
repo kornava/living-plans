@@ -230,7 +230,7 @@ function seed(){
         closedReason: null, closedAt: null, reopenedAt: null,
         decisions: [
           mk('bt1', 'Draw the tree myself with cards and SVG', -27, 'Full control of the look, nothing to fight.',
-            'Cards sit on a pixel grid, heights are measured from the DOM, wires are SVG curves. Parallel paths hang beside the spine at the step where they fork.',
+            'Cards sit on a pixel grid, heights are measured from the DOM, wires are SVG curves. Other paths hang beside the spine at the step where they fork.',
             ['A few dozen cards per plan at most'],
             [{ text: 'React Flow', why: 'Pan and zoom ready-made — heavier, and a library’s look.' }, { text: 'Mermaid', why: 'Fast, but it reads as a diagram, not a place to stay.' }, { text: 'D3 tree layout', why: 'Gorgeous, and a week of work before the first plan.' }])
         ]
@@ -742,6 +742,7 @@ function normalize(st){
   if(!st.plans.some(p => p.id === st.ui.planId)) st.ui.planId = st.plans[0] ? st.plans[0].id : null;
   if(typeof st.ui.query !== 'string') st.ui.query = '';
   if(!['map', 'plan'].includes(st.ui.planView)) st.ui.planView = 'map';
+  if(typeof st.ui.helpSeen !== 'boolean') st.ui.helpSeen = false;
   st.settings = (st.settings && typeof st.settings === 'object') ? st.settings : {};
   st.settings.apiKey = typeof st.settings.apiKey === 'string' ? st.settings.apiKey : '';
   st.settings.serverUrl = typeof st.settings.serverUrl === 'string' ? st.settings.serverUrl : '';
@@ -1037,11 +1038,11 @@ function renderTopbar(){
     left = '<div class="crumbs"><span class="crumb-eyebrow">Plan</span><span class="crumb-dash">/</span><span class="crumb-plan">' + esc(p.title) + '</span></div>';
     right = '<div class="top-actions">' +
       (p.master ? '' : '<div class="viewtog" role="tablist" aria-label="View">' +
-        '<button class="vt' + (S.ui.planView === 'map' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'map') + '" data-act="setView" data-view="map" title="Mind map">' + ic('map') + '<span>Map</span></button>' +
-        '<button class="vt' + (S.ui.planView === 'plan' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'plan') + '" data-act="setView" data-view="plan" title="Top-down plan">' + ic('planview') + '<span>Plan</span></button>' +
+        '<button class="vt' + (S.ui.planView === 'map' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'map') + '" data-act="setView" data-view="map" title="See the whole plan as a map">' + ic('map') + '<span>Map</span></button>' +
+        '<button class="vt' + (S.ui.planView === 'plan' ? ' on' : '') + '" role="tab" aria-selected="' + (S.ui.planView === 'plan') + '" data-act="setView" data-view="plan" title="Read it top to bottom">' + ic('planview') + '<span>Outline</span></button>' +
       '</div>') +
-      '<button class="pillbtn' + (openAll ? ' amber' : '') + '" data-act="openInbox" title="The Challenger checks your choices — open the list of things to check">' + ic('sparkle') + ' <span>Challenger</span>' + (openAll ? '<span class="badge">' + openAll + '</span>' : '') + '</button>' +
-      '<button class="pillbtn" data-act="recheck" id="recheckBtn">' + ic('refresh') + ' <span>Recheck</span></button>' +
+      '<button class="pillbtn' + (openAll ? ' amber' : '') + '" data-act="openInbox" title="Everything the Challenger flagged, in one list">' + ic('sparkle') + ' <span>To check</span>' + (openAll ? '<span class="badge">' + openAll + '</span>' : '') + '</button>' +
+      '<button class="pillbtn" data-act="recheck" id="recheckBtn" title="Ask the Challenger to look over the whole plan again">' + ic('refresh') + ' <span>Check again</span></button>' +
       '<div class="planmenu-wrap"><button class="icon-btn" data-act="togglePlanMenu" aria-label="Plan menu">' + ic('more') + '</button>' +
         '<div class="planmenu" id="planMenu"><button class="danger" data-act="askDeletePlan">' + ic('trash') + 'Delete this plan</button></div>' +
       '</div>' +
@@ -1078,15 +1079,15 @@ function planHTML(p){
     ? '<span class="lim-key">Limits</span>' + p.intent.limits.map(l => '<span class="limit">' + ic('limit') + esc(l.text) + '</span>').join('')
     : '';
   const parts = [];
-  parts.push('<div class="roothead first" data-key="mainhead"><span class="rh-t">Main path</span><span class="rh-s"> · steps that depend on the one above</span></div>');
+  parts.push('<div class="roothead first" data-key="mainhead"><span class="rh-t">Main path</span><span class="rh-s"> · the line of steps you follow</span></div>');
   main.decisions.forEach((d, i) => parts.push(nodeHTML(p, main, d, i)));
-  parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add a dependent step">' +
-    '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add a dependent step' : 'Add the first step') + '</span></button>');
+  parts.push('<button class="ghost" data-key="ghost" data-act="addDecision" data-branch="' + main.id + '" aria-label="Add the next step">' +
+    '<span class="plus">' + ic('plus') + '</span><span>' + (main.decisions.length ? 'Add the next step' : 'Add the first step') + '</span></button>');
   const heads = [];
-  if(vb.some(b => b.forkDecisionId === '@goal')) heads.push(['roothead', 'Parallel paths from the goal', 'independent of the main path']);
+  if(vb.some(b => b.forkDecisionId === '@goal')) heads.push(['roothead', 'Paths from the goal', 'they start at the goal, not at a step']);
   main.decisions.forEach(d => {
     const ks = vb.filter(b => b.forkDecisionId === d.id);
-    if(ks.length > SHELF_INLINE_MAX) heads.push(['sect-' + d.id, 'Parallel paths forked at “' + d.title + '”', ks.length + ' path' + (ks.length === 1 ? '' : 's')]);
+    if(ks.length > SHELF_INLINE_MAX) heads.push(['sect-' + d.id, 'Other paths from “' + d.title + '”', ks.length + ' path' + (ks.length === 1 ? '' : 's')]);
   });
   heads.forEach(hh => parts.push('<div class="roothead" data-key="' + hh[0] + '"><span class="rh-ic">' + ic('fork') + '</span><span class="rh-t">' + esc(hh[1]) + '</span><span class="rh-s"> · ' + esc(hh[2]) + '</span></div>'));
   vb.forEach(b => {
@@ -1094,8 +1095,8 @@ function planHTML(p){
     if(bhHtml) parts.push(bhHtml);
     b.decisions.forEach((d, i) => parts.push(nodeHTML(p, b, d, i)));
     if(b.status === 'closed') parts.push(stopHTML(p, b));
-    else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add a dependent step to this path">' +
-      '<span class="plus">' + ic('plus') + '</span><span>Add a dependent step</span></button>');
+    else parts.push('<button class="ghost" data-key="bg-' + b.id + '" data-act="addDecision" data-branch="' + b.id + '" aria-label="Add the next step to this path">' +
+      '<span class="plus">' + ic('plus') + '</span><span>Add the next step</span></button>');
   });
   return '' +
     '<div class="hero">' +
@@ -1110,7 +1111,7 @@ function planHTML(p){
       '<svg class="wires" id="wires" aria-hidden="true"></svg>' +
       parts.join('') +
     '</div></div></div>' +
-    '<div class="tree-foot"><button class="hero-add" data-act="newPathFromGoal" title="Add a parallel path that does not depend on any step of the main path">' + ic('fork') + '<span>Add a path from the goal</span></button></div>' +
+    '<div class="tree-foot"><button class="hero-add" data-act="newPathFromGoal" title="Start a new path from the goal — it does not depend on any step of the main path">' + ic('fork') + '<span>New path from the goal</span></button></div>' +
     '<div class="swipe-hint">Swipe sideways to see the side paths</div>';
 }
 function nodeHTML(p, b, d, idx){
@@ -1128,7 +1129,7 @@ function nodeHTML(p, b, d, idx){
       return '<span class="otag' + (f ? ' flag' + (freshFinding(f) ? ' fresh' : '') : '') + '">' +
         (f ? ic('sparkle', 'otag-ic') : '') +
         '<span class="otxt">' + esc(n.text) + '</span>' +
-        (canBranch ? '<button class="otag-fork" data-act="forkFromOption" data-dec="' + d.id + '" data-ix="' + i + '" aria-label="Start a parallel path with ' + esc(n.text) + '" title="Start a parallel path from this option">' + ic('plus') + '</button>' : '') +
+        (canBranch ? '<button class="otag-fork" data-act="forkFromOption" data-dec="' + d.id + '" data-ix="' + i + '" aria-label="Start a new path from ' + esc(n.text) + '" title="Start a new path from this option">' + ic('plus') + '</button>' : '') +
       '</span>';
     }).join('');
     const more = d.notChosen.length - show.length;
@@ -1146,13 +1147,13 @@ function nodeHTML(p, b, d, idx){
     '<h3>' + esc(d.title) + '</h3>' +
     (d.why ? '<p class="why">' + esc(d.why) + '</p>' : '') +
     ignored + band +
-    (canBranch ? '<button class="node-add" data-act="branchFromNode" data-id="' + d.id + '" aria-label="Start a parallel path from this decision" title="Start a parallel path from here">' + ic('plus') + '</button>' : '') +
+    (canBranch ? '<button class="node-add" data-act="branchFromNode" data-id="' + d.id + '" aria-label="Start a new path from this decision" title="Start a new path from here">' + ic('plus') + '</button>' : '') +
   '</article>';
 }
 function bheadHTML(p, b){
   const fn = openFindingsFor(p, 'branch', b.id).length;
   if(b.status !== 'closed' && !fn && b.decisions.length && (!b.name || String(b.name).trim().toLowerCase() === String(b.decisions[0].title).trim().toLowerCase())) return '';
-  return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Parallel path: ' + esc(b.name) + '">' +
+  return '<div class="bhead' + (b.status === 'closed' ? ' closed' : '') + '" role="button" tabindex="0" data-key="bh-' + b.id + '" data-act="selectBranch" data-id="' + b.id + '" aria-label="Path: ' + esc(b.name) + '">' +
     '<span class="bico">' + ic('fork') + '</span><span class="nm">' + esc(b.name) + '</span>' +
     (fn ? '<span class="fdot" title="' + fn + ' to check"></span>' : '') +
   '</div>';
@@ -1366,7 +1367,7 @@ function layoutTree(animate){
   });
   const railsHTML = sectionRails.map(r => '<path class="w-fork" d="M ' + rnd(r.x + shift) + ' ' + rnd(r.y1) + ' V ' + rnd(r.y2) + '"/>').join('');
   const boxesHTML = shelfBoxes.map(b => '<rect class="shelf-box" x="' + rnd(b.x + shift) + '" y="' + rnd(b.y) + '" width="' + rnd(b.w) + '" height="' + rnd(b.h) + '" rx="22"/>' +
-    (b.n > 1 && !b.root ? '<text class="shelf-cap" x="' + rnd(b.x + shift + 20) + '" y="' + rnd(b.y + b.h - 10) + '">' + b.n + ' parallel paths · forked at this step</text>' : '')).join('');
+    (b.n > 1 && !b.root ? '<text class="shelf-cap" x="' + rnd(b.x + shift + 20) + '" y="' + rnd(b.y + b.h - 10) + '">' + b.n + ' other paths · from this step</text>' : '')).join('');
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   svg.innerHTML = boxesHTML + railsHTML + closedP.join('') + mainP.join('') + activeP.join('');
   tree.style.width = W + 'px'; tree.style.height = H + 'px';
@@ -1404,6 +1405,7 @@ const HUB_COLORS = ['#3E5C45', '#96642A', '#55548A', '#7A4B63'];
 let mapW = 0, mapH = 0, mapScale = 1, mapFit = 1, mapZoom = 1, mapZoomPlan = '', mapPan = null, mapDrag = null;
 let mapSuppressClick = false, mapItemsByKey = null, mapState = null;
 let ghostAi = null;   // temporary AI suggestions: { planId, mode:'serial'|'parallel', baseId, afterId, branchId, items:[{tid,title,why,detail,assumptions,notChosen}], busy }
+let mapLastPlanKey = '', discTween = null, lastGhostSig = '';
 
 /* ── model ─────────────────────────────── */
 function mapModel(p, nested){
@@ -1533,7 +1535,7 @@ function mapNodeHTML(p, n){
       (it.why ? '<p class="mwhy">' + esc(it.why) + '</p>' : '') +
       '<div class="gai-acts">' +
         '<button class="gai-ok" data-act="ghostKeep" data-tid="' + it.tid + '" title="Add this decision to the plan">' + ic('check') + '<span>Keep</span></button>' +
-        '<button class="gai-ed" data-act="ghostKeepEdit" data-tid="' + it.tid + '" title="Keep it and open the editor">' + ic('edit') + '</button>' +
+        '<button class="gai-ed" data-act="ghostKeepEdit" data-tid="' + it.tid + '" title="Keep it and open the editor">' + ic('edit') + '<span>Edit</span></button>' +
         '<button class="gai-x" data-act="ghostDrop" data-tid="' + it.tid + '" title="Discard this suggestion">' + ic('x') + '</button>' +
       '</div>' +
     '</article>';
@@ -1551,11 +1553,17 @@ function mapNodeHTML(p, n){
   }
   const d = n.d, of = openOnDecision(op, d).length;
   const dp = n.ownerId || '';
-  const acts = '<div class="macts">' +
-      '<button data-act="addDecisionCtx" data-branch="' + n.b.id + '" data-plan="' + dp + '" title="Add the next step on this path (serial)">' + ic('plus') + '</button>' +
-      (n.closed ? '' : '<button data-act="branchFromNode" data-id="' + d.id + '" data-plan="' + dp + '" title="Start a parallel path from this decision">' + ic('fork') + '</button>') +
-      (n.closed || dp && dp !== (plan() || {}).id ? '' : '<button class="magic" data-act="aiSerial" data-id="' + d.id + '" title="AI: suggest the next step (temporary, nothing saved)">' + ic('sparkle') + ic('arrow') + '</button>') +
-      (n.closed || dp && dp !== (plan() || {}).id ? '' : '<button class="magic" data-act="aiParallel" data-id="' + d.id + '" title="AI: suggest parallel choices from here (temporary)">' + ic('sparkle') + ic('fork') + '</button>') +
+  const own = !dp || dp === (plan() || {}).id;
+  const acts = '<div class="macts" role="group" aria-label="What you can do from this choice">' +
+      '<div class="mrow">' +
+        '<button data-act="addDecisionCtx" data-branch="' + n.b.id + '" data-plan="' + dp + '" title="Add the choice that comes after this one">' + ic('plus') + '<span>Add next step</span></button>' +
+        (n.closed ? '' : '<button data-act="branchFromNode" data-id="' + d.id + '" data-plan="' + dp + '" title="Add a different path from this choice — it sits beside this one">' + ic('fork') + '<span>Add another path</span></button>') +
+      '</div>' +
+      (own && !n.closed ? '<div class="mrow ai">' +
+        '<span class="ailab">' + ic('sparkle') + '<span>AI</span></span>' +
+        '<button data-act="aiSerial" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('arrow') + '<span>Suggest next step</span></button>' +
+        '<button data-act="aiParallel" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('fork') + '<span>Suggest other paths</span></button>' +
+      '</div>' : '') +
     '</div>';
   return '<article class="node mnode' + (n.closed ? ' dim' : '') + '" role="button" tabindex="0" data-key="' + n.key + '" data-plan="' + dp + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '"' + (d.why ? ' title="' + esc(d.why) + '"' : '') + '>' +
     ((n.noDate && !of) ? '' : '<div class="mmeta">' + (n.noDate ? '' : '<span class="mdate">' + fmtDate(d.date) + '</span>') + (of ? '<span class="fchip" title="' + of + ' finding' + (of === 1 ? '' : 's') + ' to check">' + ic('sparkle') + of + ' to check</span>' : '') + '</div>') +
@@ -1582,9 +1590,9 @@ function mapDiscHTML(p){
 
 function mapGHBar(p){
   if(!ghostAi || ghostAi.planId !== p.id) return '';
-  if(ghostAi.busy) return '<div class="gai-bar busy">' + ic('sparkle') + '<span>Challenger is thinking' + (ghostAi.mode === 'parallel' ? ' of parallel choices' : ' of the next step') + '…</span></div>';
+  if(ghostAi.busy) return '<div class="gai-bar busy">' + ic('sparkle') + '<span>Challenger is thinking' + (ghostAi.mode === 'parallel' ? ' of other paths' : ' of the next step') + '…</span></div>';
   const n = ghostAi.items.length;
-  return '<div class="gai-bar">' + ic('sparkle') + '<span>' + n + (ghostAi.mode === 'parallel' ? ' suggested parallel choices' : (' suggested next step' + (n === 1 ? '' : 's'))) + ' — temporary, not saved until you keep them</span>' +
+  return '<div class="gai-bar">' + ic('sparkle') + '<span>' + n + (ghostAi.mode === 'parallel' ? ' suggested other paths' : (' suggested next step' + (n === 1 ? '' : 's'))) + ' — temporary, not saved until you keep them</span>' +
     '<button class="btn sm primary" data-act="ghostKeepAll">Keep all</button>' +
     '<button class="btn sm" data-act="ghostDiscard">Discard all</button></div>';
 }
@@ -1596,6 +1604,8 @@ function renderStageMap(opts){
   if(!p){ stage.innerHTML = stageEmptyHTML(); canvasW = 0; stage.classList.remove('mapmode'); $('#main').classList.remove('showzoom'); return; }
   const model = mapModel(p);
   if(mapZoomPlan !== p.id){ mapZoomPlan = p.id; mapZoom = 1; }
+  const samePlan = (mapLastPlanKey === p.id) && mapItemsByKey && mapState && $('#mapWorld');
+  const prevPos = samePlan ? snapshotMapPositions() : null;
   stage.classList.add('mapmode');
   $('#main').classList.add('showzoom');
   stage.innerHTML = mapGHBar(p) +
@@ -1605,6 +1615,9 @@ function renderStageMap(opts){
       model.all.map(n => mapNodeHTML(p, n)).join('') +
     '</div></div>';
   layoutMap(!!opts.animate);
+  mapLastPlanKey = p.id;
+  mapAnimate(prevPos, !!opts.animate);
+  if($('#mapHelp') && !S.ui.helpSeen) mapHelpSet(true);
   stage.style.scrollBehavior = 'auto';
   if(!opts.keepScroll){ stage.scrollTop = 0; stage.scrollLeft = 0; }
   stage.style.scrollBehavior = '';
@@ -1819,6 +1832,62 @@ function mapHighlightOff(){
   world.querySelectorAll('.rel').forEach(el => el.classList.remove('rel'));
 }
 
+
+function mapHelpSet(open){
+  const h = $('#mapHelp'); if(!h) return;
+  h.classList.toggle('open', !!open);
+  const b = $('#mapHelpBtn'); if(b) b.classList.toggle('on', !!open);
+  const mainEl = $('#main'); if(mainEl) mainEl.classList.toggle('help-open', !!open);
+  if(open){ S.ui.helpSeen = true; saveLocal(); }
+}
+function mapHelpOpen(){ return !!($('#mapHelp') && $('#mapHelp').classList.contains('open')); }
+
+/* ── motion (GSAP): entrance, FLIP on re-layout, suggestion pop, orb breath ── */
+function snapshotMapPositions(){
+  const out = {};
+  if(mapItemsByKey){ Object.keys(mapItemsByKey).forEach(k => { const it = mapItemsByKey[k]; if(it) out[k] = { X: it.X, Y: it.Y }; }); }
+  return out;
+}
+function mapAnimate(prev, entrance){
+  const g = window.gsap;
+  const world = document.getElementById('mapWorld');
+  const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const prevSig = lastGhostSig;
+  lastGhostSig = ghostAi ? ghostAi.items.map(x => x.tid).join(',') : '';
+  const pageHidden = !!(document.hidden || document.visibilityState !== 'visible');
+  if(!g || reduce || pageHidden || !world) return;
+  if(discTween){ discTween.kill(); discTween = null; }
+  const run = () => {
+    if(entrance){
+      g.from('#mapWorld .disc', { scale: 0.86, opacity: 0, duration: 0.7, ease: 'power3.out', clearProps: 'opacity,transform' });
+      g.from('#mapWorld .mnode, #mapWorld .mstop, #mapWorld .mhub, #mapWorld .ghost-add', { scale: 0.9, opacity: 0, y: 14, duration: 0.55, ease: 'power3.out', stagger: { each: 0.028 }, clearProps: 'opacity,transform' });
+      g.from('#mapWires', { opacity: 0, duration: 0.45, delay: 0.1, clearProps: 'opacity' });
+    } else if(prev && mapItemsByKey){
+      Object.keys(mapItemsByKey).forEach(k => {
+        const it = mapItemsByKey[k]; const el = it && it.n && it.n.el; const po = prev[k];
+        if(!el || !po) return;
+        const dx = po.X - it.X, dy = po.Y - it.Y;
+        if(Math.abs(dx) + Math.abs(dy) > 1.5) g.fromTo(el, { x: dx, y: dy }, { x: 0, y: 0, duration: 0.55, ease: 'power3.out', clearProps: 'transform' });
+      });
+    }
+    const disc = document.querySelector('#mapWorld .disc');
+    if(disc) discTween = g.to(disc, { scale: 1.012, duration: 3.6, repeat: -1, yoyo: true, ease: 'sine.inOut', transformOrigin: '50% 50%' });
+    const sig = ghostAi ? ghostAi.items.map(x => x.tid).join(',') : '';
+    if(ghostAi && sig && sig !== prevSig){
+      g.from('#mapWorld .mnode.gai', { scale: 0.86, opacity: 0, y: -10, duration: 0.5, ease: 'back.out(1.7)', stagger: 0.08, clearProps: 'opacity,transform' });
+      const bar = document.querySelector('.gai-bar'); if(bar) g.from(bar, { y: -12, opacity: 0, duration: 0.4, ease: 'power3.out', clearProps: 'opacity,transform' });
+    }
+    lastGhostSig = sig;
+  };
+  if(entrance || Object.keys(prev || {}).length || (ghostAi && ghostAi.items.length)){
+    world.classList.add('no-t');
+    run();
+    g.delayedCall(0.95, () => world.classList.remove('no-t'));
+  } else {
+    run();
+  }
+}
+
 /* ── scale & zoom ──────────────────────── */
 function applyMapScale(){
   const wrap = $('#mapWrap'), world = $('#mapWorld'), stage = $('#stage');
@@ -1884,7 +1953,7 @@ async function aiSuggest(mode, baseId){
   ghostAi = { planId: p.id, mode: mode === 'parallel' ? 'parallel' : 'serial', baseId: baseId || '@goal', afterId: afterId, branchId: branchId, items: [], busy: true };
   selection = null; draft = null; syncSelection(); renderInspector();
   renderStagePlan({ animate: false, keepScroll: true });
-  showThinking(mode === 'parallel' ? 'Challenger is thinking of parallel choices…' : 'Challenger is thinking of the next step…');
+  showThinking(mode === 'parallel' ? 'Challenger is thinking of other paths…' : 'Challenger is thinking of the next step…');
   try{
     const focus = (baseId && baseId !== '@goal') ? { type: 'decision', id: baseId } : { type: 'intent' };
     const r = await apiCall('/api/ai/continue', { id: p.id, mode: mode, focus: focus }, { timeout: 100000 });
@@ -2049,6 +2118,7 @@ function renderStagePlan(opts){
   if(S.ui.planView === 'map' || p.master){ renderStageMap(opts); return; }
   stage.classList.remove('mapmode');
   $('#main').classList.remove('showzoom');
+  if(mapHelpOpen()) mapHelpSet(false);
   const keep = stage.scrollTop;
   stage.innerHTML = planHTML(p);
   layoutTree(!!opts.animate);
@@ -2064,6 +2134,7 @@ function renderStageInbox(opts){
   const stage = $('#stage');
   stage.classList.remove('mapmode');
   $('#main').classList.remove('showzoom');
+  if(mapHelpOpen()) mapHelpSet(false);
   const keep = stage.scrollTop;
   stage.innerHTML = inboxHTML();
   stage.style.scrollBehavior = 'auto';
@@ -2262,7 +2333,7 @@ function ncRow(p, dec, n, i){
       (n.why ? '<div class="w">' + esc(n.why) + '</div>' : '') +
       (f ? '<div class="ncf"><span class="ncf-ic">' + ic('sparkle') + '</span><div><div class="ncf-t">' + esc(f.text) + '</div><div class="ncf-m"><span>Challenger · reconsider this option</span><button class="act" data-act="resolveFinding" data-fid="' + f.id + '">Mark resolved</button></div></div></div>' : '') +
     '</div>' +
-    '<button class="nc-fork" data-act="forkFromOption" data-dec="' + dec.id + '" data-ix="' + i + '" title="Start a parallel path with this option">' + ic('fork') + '<span>Path</span></button>' +
+    '<button class="nc-fork" data-act="forkFromOption" data-dec="' + dec.id + '" data-ix="' + i + '" title="Start a new path from this option">' + ic('fork') + '<span>Path</span></button>' +
   '</div>';
 }
 function inspHead(eyebrow, dotCls, closeAct){
@@ -2287,7 +2358,7 @@ function decisionInspector(p, fd){
       '<section class="insp-sec"><h3 class="lbl">Challenger</h3>' + findingsBlock(p, 'decision', dec.id) + recheckNote('decision:' + dec.id) + '</section>' +
     '</div>' +
     '<div class="insp-foot">' +
-      '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' Parallel path</button>' +
+      '<button class="btn primary grow" data-act="branchFrom">' + ic('fork') + ' New path</button>' +
       '<button class="btn" data-act="recheckScope" data-scope="decision" data-id="' + dec.id + '" title="Recheck this decision only">' + ic('refresh') + ' Recheck</button>' +
       '<button class="btn" data-act="editDecision">' + ic('edit') + ' Edit</button>' +
       '<button class="btn delbtn" data-act="askDeleteDecision" data-id="' + dec.id + '" title="Delete this decision" aria-label="Delete this decision">' + ic('trash') + '</button>' +
@@ -2390,13 +2461,13 @@ function editorHTML(d){
   } else if(d.kind === 'newBranch'){
     const isGoal = d.forkId === '@goal';
     const loc = isGoal ? null : findDecision(p, d.forkId);
-    eyebrow = 'New parallel path <span class="sep">·</span> ' + (isGoal ? 'from the goal' : 'forks at a step');
+    eyebrow = 'New path <span class="sep">·</span> ' + (isGoal ? 'from the goal' : 'forks at a step');
     if(isGoal){
       note = 'A path that starts from the goal — for a choice that does not depend on any step on another path.';
     } else if(d.forkOption){
-      note = 'A parallel path with the option you rejected — forked from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the paths that start from the same step.';
+      note = 'A new path built on the option you rejected — split from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the paths that start from the same step.';
     } else {
-      note = 'A parallel path forked from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the other paths from that step; nothing after that choice has to change.';
+      note = 'A new path from “' + esc(loc ? loc.dec.title : '') + '”. It runs beside the other paths from that step; nothing after that choice has to change.';
     }
     saveLabel = 'Create path';
     body =
@@ -2752,7 +2823,7 @@ function focusedPlanForAI(p, focus){
     keyMap[bk] = { type: 'branch', id: b.id };
     body.push('PATH [' + bk + '] "' + b.name + '" — status: ' + b.status + (b.status === 'closed' ? '. Closed because: ' + (b.closedReason || '-') : ''));
     b.decisions.forEach((d, i) => addDec(bk + '.' + (i + 1), d, '  '));
-    focusLine = 'FOCUS — challenge ONLY this parallel path and its decisions. Every finding must target one of: ' + Object.keys(keyMap).map(k => '"' + k + '"').join(', ') + '. Do not comment on anything else.';
+    focusLine = 'FOCUS — challenge ONLY this path and its decisions. Every finding must target one of: ' + Object.keys(keyMap).map(k => '"' + k + '"').join(', ') + '. Do not comment on anything else.';
   } else {
     return planForAI(p);
   }
@@ -3841,6 +3912,8 @@ document.addEventListener('click', function(e){
     case 'ghostKeepAll': ghostKeepAll(); break;
     case 'ghostDiscard': ghostDiscard(); break;
     case 'mapTidy': mapTidy(); break;
+    case 'toggleMapHelp': mapHelpSet(!mapHelpOpen()); break;
+    case 'closeMapHelp': mapHelpSet(false); break;
     case 'askDeleteDecision': askDeleteDecision(t.dataset.id); break;
     case 'confirmDeleteDecision': confirmDeleteDecision(); break;
     case 'undoDeleteDecision': undoDeleteDecision(); break;

@@ -11,16 +11,18 @@ Living Plans keeps a goal as a small spec — the **goal** and its **limits** �
 were rejected (*Instead of*). Full reasoning — assumptions, ignored options with reasons, findings —
 is one click away.
 
-**Two views, same plan.** **Map** (the default) puts the goal in a central circle with every path
-radiating out: parallel decisions are spokes around the intent, a dependent step continues straight
-out from the one before it, and a closed path is grey and dashed, ending with the reason it stopped.
-**Plan** is the top-down reading view. Zoom with `− Fit +` (or ⌘/ctrl-wheel), drag to pan.
+**A dark glass map you actually come back to.** Deep navy canvas with a slow aurora wash, the goal in
+a glowing orb, glass decision cards, teal wires between them, amber badges for what the Challenger
+wants checked. Two views: **Map** (default — everything at a glance, drag cards around, zoom with
+`− Fit +` or ⌘/ctrl-wheel) and **Outline** (read it top to bottom). A first-run **How this works**
+dialog (and the `?` in the map bar) explains the four things you can do from a card.
 
-**Serial only when it depends.** Steps down a path are the dependent ones. Anything that does not
-depend on the step above is a **parallel path**, forked at the step where it splits off: press the
-round **+** on the bottom edge of a card (or **Parallel path** at the goal), and the new path hangs
-right under that step in a dashed shelf — *"4 parallel paths · forked at this step"*. A closed path
-turns gray and ends in a small card with the reason it stopped.
+**Clear names, no jargon.** Hover or select a card and a two-row pill appears under it:
+**Add next step** continues the same line; **Add another path** starts a different way from that
+choice. The teal **AI** row — **Suggest next step** and **Suggest other paths** — shows temporary
+cards that are not saved until you press Keep. Hover a card or a line to trace where it comes from;
+drag cards to arrange the map, **Tidy** puts them back. A closed path is dashed and ends with the
+reason it stopped.
 
 A **Challenger** pass (DeepSeek) reads a plan and flags at most a couple of things that could change
 a decision. It may point at a decision, a closed path — or at one of the **options you rejected** and
@@ -31,30 +33,30 @@ explains why. It stays quiet unless something could change a choice.
 
 ## What you can do
 
-- **See the shape first:** the **Map** shows the whole plan at a glance — the goal in the middle,
-  parallel choices around it. Hover a card for its why; click any card (or the disc) for the full
-  reasoning in the side panel.
-- **Read fast in Plan view:** date + choice + one-line why + *Instead of* chips; an amber Challenger
-  strip only when there is something worth saying; closed paths are simply gray.
-- **Branch in one click:** the `+` at the bottom of a card starts a parallel path from that step;
-  **every rejected option has its own `+`** (on the chip and in the inspector's *Instead of* row)
-  that opens a new path pre-filled with that option. **Add a dependent step** at the end of a path
-  adds the next step of a chain.
+- **See the shape first:** the **Map** shows the whole plan at a glance — the goal orb, the choices
+  around it, closed routes ending with their reason. Hover a card for its why; click any card (or
+  the orb) for the full reasoning in the side panel.
+- **Read it in Outline:** date + choice + one-line why + *Instead of* chips; an amber Challenger strip
+  only when there is something worth saying; closed routes are simply grey.
+- **Four clear actions on every card** (hover or select): **Add next step**, **Add another path**,
+  then the teal **AI** row: **Suggest next step** and **Suggest other paths**. Every rejected option
+  also has its own `+` to start a new path pre-filled with it.
+- **AI suggestions stay temporary:** they appear as dashed teal cards with **Keep**, **Edit** and
+  **✕**, plus **Keep all / Discard all** on a bar above the map. Nothing is written until you keep.
 - **Edit in place:** click a node to see why, what it assumes, what was rejected and its findings.
-  **Delete a decision** from its panel (Undo is offered right after). **Drag cards** to arrange the map;
-  **Tidy** puts them back.
-- **AI suggestions, kept temporary:** hover a card and press the wand buttons — one suggests the next
-  step on that path, the other suggests parallel choices from that decision. They appear as dashed
-  *suggestion* cards that are **not saved** until you press Keep (or Keep & edit); Keep all / Discard all
-  are on a bar above the map.
-- **Trace any line:** hover a card or a wire — its whole lineage lights up (where it comes from, where it
-  goes), the rest dims.
-- **Master plans:** in *New plan*, tick existing plans to link them under one goal. The master map shows
-  each linked plan as a coloured hub with its own tree; open a card and edit it there — the change lands
-  in that plan.
-- **Recheck with the Challenger** — the button inside a decision, a path or the goal checks **only
-  that one** and shows the answer inline in the panel (no popup); the top-bar Recheck checks the whole
-  plan. Resolve findings when they are settled.
+  **Delete a decision** from its panel (Undo is offered right after). **Drag cards** around; **Tidy**
+  puts them back. An **?** button opens *How this works* any time.
+- **Trace any line:** hover a card or a wire — its whole lineage lights up (where it comes from,
+  where it goes), the rest dims.
+- **Master plans:** in *New plan*, tick existing plans to link them under one goal. The master map
+  shows each linked plan as a coloured hub with its own tree; open a card and edit it there — the
+  change lands in that plan.
+- **Check with the Challenger** — the button inside a decision, a route or the goal checks **only
+  that one** and shows the answer inline in the panel (no popup); **Check again** in the top bar
+  checks the whole plan. **To check N** opens the list of everything flagged. Resolve findings when
+  they are settled.
+- **Motion with a safety net:** the single-file app inlines GSAP for the entrance, layout glide,
+  suggestion pop and the orb's breath — skipped when the tab is hidden or reduced motion is on.
 - **Deep-scan your sessions:** *Draft from sessions → Scan all sessions* — DeepSeek reads **every**
   Hermes session with high reasoning and suggests the topics worth a plan, even when a topic is
   scattered across several sessions (or lives in one long session). Each topic shows its evidence:

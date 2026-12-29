@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
-OUT = ROOT / "index.html"
+OUT = ROOT / "app" / "index.html"
 
 FONTS = [
     ("Fraunces", "normal", "300 700", "fraunces-roman.woff2"),
@@ -35,9 +35,12 @@ def main() -> None:
     template = (SRC / "template.html").read_text(encoding="utf-8")
     css = (SRC / "styles.css").read_text(encoding="utf-8")
     js = (SRC / "app.js").read_text(encoding="utf-8")
+    gsap_file = SRC / "gsap.min.js"
+    gsap = gsap_file.read_text(encoding="utf-8") if gsap_file.exists() else ""
     html = (
         template.replace("/*__FONTS__*/", font_css())
         .replace("/*__CSS__*/", css)
+        .replace("/*__GSAP__*/", gsap)
         .replace("/*__JS__*/", js)
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)
