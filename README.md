@@ -19,6 +19,12 @@ actions. **Big plans open folded:** the map keeps your line and the newest or fl
 and gathers the rest into dashed chips — **+18 more routes**, **+5 more choices** — click a chip to
 open that group (it zooms in and flashes what was revealed), or press **Show all 33** to see
 everything at once.
+- **Stays where you put it:** scrolling and zooming are never reset — the map only moves when you move it or
+  when something you just asked for (a chip, an AI suggestion) would otherwise land off-screen. The side
+  panel floats over the map instead of shrinking it.
+- **Closed paths can ask the Challenger:** every stopped path has a small **Can this reopen?** button. The
+  Challenger answers in a sentence or two — "the reason still holds" or "worth reopening, start here" — and
+  the answer lands on that path with the Reopen button beside it.
 
 **Clear names, no jargon.** Hover or select a card and a two-row pill appears under it:
 **Add next step** continues the same line; **Add another path** starts a different way from that
