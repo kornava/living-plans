@@ -809,7 +809,7 @@ textarea.mono{font-family:var(--mono);font-size:12px;line-height:1.5}
 .mnode .macts button.magic{color:var(--accent)}
 .mnode .macts button.magic:hover{background:rgba(62,92,69,.12);color:var(--accent)}
 @media (hover:none){.mnode .macts{opacity:0}}
-@media (max-width:820px){.mnode .macts{opacity:.92;pointer-events:auto}}
+
 
 .map-wires .whit{stroke:transparent;stroke-width:18;fill:none;pointer-events:stroke;cursor:help}
 .map-wires path:not(.whit){pointer-events:none}
@@ -1377,6 +1377,44 @@ body{background:var(--paper)}
   70%{box-shadow:0 0 0 2px rgba(47,140,104,.5), 0 0 0 12px rgba(47,140,104,.10), 0 26px 48px -22px rgba(40,30,15,.55)}
   100%{box-shadow:0 0 0 0 rgba(47,140,104,0), 0 0 0 0 rgba(47,140,104,0), 0 16px 34px -22px rgba(40,30,15,.5)}
 }
+
+/* ── v10: pill reachability, closed-path AI button, busy states ── */
+.mnode.act-open .macts{opacity:1;pointer-events:auto}
+.mnode.act-open{z-index:20}
+.mnode .macts::after{content:'';position:absolute;left:-14px;right:-14px;top:-18px;height:18px}
+.mnode .macts button.busy,.mstop-ai.busy,.insp-ai .btn.busy{opacity:.55;pointer-events:none}
+.mstop-ai{
+  display:inline-flex;align-items:center;gap:6px;margin-top:9px;height:28px;padding:0 11px;border-radius:999px;
+  border:1px solid rgba(194,124,43,.34);background:rgba(252,246,233,.95);color:#6B4310;
+  font:650 11.5px var(--sans);cursor:pointer;white-space:nowrap;text-align:left;
+  transition:background .15s,border-color .15s,box-shadow .15s,transform .1s;
+}
+.mstop-ai svg{width:12px;height:12px;flex:0 0 12px;color:#C27C2B}
+.mstop-ai:hover{background:#fff;border-color:rgba(194,124,43,.6);box-shadow:0 8px 18px -12px rgba(120,80,20,.55)}
+.mstop-ai:active{transform:scale(.97)}
+.insp-ai{margin:2px 0 14px}
+.insp-ai .btn{width:100%;justify-content:center;gap:7px;border-color:rgba(194,124,43,.34);background:var(--ai-bg);color:#6B4310;font-weight:650}
+.insp-ai .btn svg{width:13px;height:13px;color:#C27C2B}
+.insp-ai .btn:hover{background:#fff;border-color:rgba(194,124,43,.6)}
+
+/* ── v10: the side panel floats over the map — opening it never resizes, rescales or shifts the map ── */
+@media (min-width:1280px){
+  .main{transition:none}
+  .main.insp-open{margin-right:0}
+  #app.has-insp .toast{left:50%}
+}
+.inspector{box-shadow:-32px 0 60px -28px rgba(40,30,15,.42)}
+
+/* ── v10b: the side panel starts under the top bar; the zoom bar steps left of it so it stays usable ── */
+.inspector{top:58px}
+@media (min-width:1100px){
+  .mapzoom{transition:right .3s cubic-bezier(.22,.8,.22,1)}
+  .main.insp-open .mapzoom{right:466px}
+}
+
+/* closed stop card: let the inferred chip wrap instead of clipping */
+.mapworld .mstop .smeta{flex-wrap:wrap;row-gap:3px;overflow:visible}
+.mapworld .mstop .sinf{margin-left:0}
 
 </style>
 </head>
@@ -2302,7 +2340,12 @@ function syncHash(){
     if(location.hash !== h) history.replaceState(null, '', h || (location.pathname + location.search));
   }catch(e){}
 }
-const sigOfPlans = arr => arr.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(p => JSON.stringify(p)).join('\n');
+function canonVal(v){
+  if(Array.isArray(v)) return '[' + v.map(canonVal).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canonVal(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const sigOfPlans = arr => arr.slice().sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(canonVal).join('\n');
 function replacePlan(pl){
   const i = S.plans.findIndex(x => x.id === pl.id);
   if(i >= 0) S.plans[i] = pl; else S.plans.unshift(pl);
@@ -2353,11 +2396,14 @@ function serverChanged(){
   if(SYNC.timer) clearTimeout(SYNC.timer);
   SYNC.timer = setTimeout(function(){ flushServer(); }, 450);
 }
-function rerenderAll(){
+function rerenderAll(opts){
   if(!window.__booted) return;
+  opts = opts || {};
   renderSidebarList(); renderTopbar(); syncServerFooter();
+  const cur = S.ui.view === 'plan' ? plan() : null;
+  const sameCur = !!(cur && opts.curSigBefore && opts.curSigBefore === canonVal(cur));
   if(S.ui.view === 'inbox') renderStageInbox({ keep: true });
-  else if(plan()) renderStagePlan({ animate: false, keepScroll: true });
+  else if(cur && !sameCur && !mapDrag && !mapPan && !ghostAi && !draft) renderStagePlan({ animate: false, keepScroll: true });
   syncSelection(); renderInspector();
 }
 async function pullServerPlans(){
@@ -2369,6 +2415,8 @@ async function pullServerPlans(){
     if(!serverPlans.length){
       if(S.plans.length){ SYNC.last = {}; await flushServer(); }
     } else if(sigOfPlans(serverPlans) !== sigOfPlans(S.plans)){
+      const rawById = {}; serverPlans.forEach(sp => { rawById[sp.id] = JSON.stringify(sp); });
+      const curP0 = plan(); const curSigBefore = curP0 ? canonVal(curP0) : '';
       const serverIds = new Set(serverPlans.map(p => p.id));
       const serverIsExactSubset = SYNC.firstPull && serverPlans.every(sp => { const lp = S.plans.find(x => x.id === sp.id); return lp && JSON.stringify(lp) === JSON.stringify(sp); }) && S.plans.some(p => !serverIds.has(p.id));
       if(serverIsExactSubset){
@@ -2388,10 +2436,12 @@ async function pullServerPlans(){
       S.plans = serverPlans; normalize(S);
       if(!S.plans.some(p => p.id === S.ui.planId)) S.ui.planId = S.plans[0] ? S.plans[0].id : null;
       if(selection && selection.type === 'decision' && plan() && !findDecision(plan(), selection.id)){ selection = null; draft = null; }
-      SYNC.last = {}; S.plans.forEach(p => { SYNC.last[p.id] = JSON.stringify(p); });
+      SYNC.last = {}; S.plans.forEach(p => { const raw = rawById[p.id]; SYNC.last[p.id] = (raw != null) ? raw : ''; });
       if(pendingHashPlan && S.plans.some(p => p.id === pendingHashPlan)){ S.ui.view = 'plan'; S.ui.planId = pendingHashPlan; pendingHashPlan = null; }
       saveLocal();
-      if(window.__booted) rerenderAll();
+      if(window.__booted) rerenderAll({ curSigBefore: curSigBefore });
+      // the server copy can miss local defaults (ids, pins, flags): push the normalised copies so the two sides match from now on
+      if(S.plans.some(p => SYNC.last[p.id] !== JSON.stringify(p))) serverChanged();
     } else {
       serverPlans.forEach(p => { SYNC.last[p.id] = JSON.stringify(p); });
     }
@@ -2658,6 +2708,7 @@ function stopHTML(p, b){
     '<div class="smeta"><i></i><span>Closed</span><span>·</span><span>' + fmtDate(b.closedAt) + '</span>' + (b.inferred ? '<span class="sinf" title="Deduced from the sessions — never stated outright">inferred</span>' : '') + '</div>' +
     '<p>' + esc(b.closedReason || 'No reason recorded.') + '</p>' +
     (fn ? '<div class="sflag">' + ic('sparkle') + ' Challenger · ' + fn + ' check' + (fn > 1 ? 's' : '') + '</div>' : '') +
+    '<button class="mstop-ai" data-act="aiReopen" data-branch="' + b.id + '" title="Ask the Challenger if this closed path can be reopened">' + ic('sparkle') + '<span>Can this reopen?</span></button>' +
     '<div class="reopen">Open path</div>' +
   '</article>';
 }
@@ -3204,6 +3255,7 @@ function mapNodeHTML(p, n){
       '<div class="smeta"><i></i><span>Closed</span><span>·</span><span>' + fmtDate(n.b.closedAt) + '</span>' + (n.b.inferred ? '<span class="sinf" title="Deduced from the sessions — never stated outright">inferred</span>' : '') + '</div>' +
       '<p>' + esc(n.b.closedReason || 'No reason recorded.') + '</p>' +
       (fn ? '<div class="sflag">' + ic('sparkle') + '<span>' + fn + ' to check</span></div>' : '') +
+      '<button class="mstop-ai" data-act="aiReopen" data-branch="' + n.b.id + '" data-plan="' + (n.ownerId || '') + '" title="Ask the Challenger if this closed path can be reopened">' + ic('sparkle') + '<span>Can this reopen?</span></button>' +
     '</article>';
   }
   if(n.kind === 'add'){
@@ -3216,16 +3268,19 @@ function mapNodeHTML(p, n){
   const d = n.d, of = openOnDecision(op, d).length;
   const dp = n.ownerId || '';
   const own = !dp || dp === (plan() || {}).id;
+  const aiRow = own ? ('<div class="mrow ai">' +
+        '<span class="ailab">' + ic('sparkle') + '<span>AI</span></span>' +
+        (n.closed
+          ? '<button data-act="aiReopen" data-branch="' + n.b.id + '" data-plan="' + dp + '" title="Ask the Challenger if this closed path can be reopened">' + ic('refresh') + '<span>Can this reopen?</span></button>'
+          : '<button data-act="aiSerial" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('arrow') + '<span>Suggest next step</span></button>' +
+            '<button data-act="aiParallel" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('fork') + '<span>Suggest other paths</span></button>') +
+      '</div>') : '';
   const acts = '<div class="macts" role="group" aria-label="What you can do from this choice">' +
       '<div class="mrow">' +
         '<button data-act="addDecisionCtx" data-branch="' + n.b.id + '" data-plan="' + dp + '" title="Add the choice that comes after this one">' + ic('plus') + '<span>Add next step</span></button>' +
         (n.closed ? '' : '<button data-act="branchFromNode" data-id="' + d.id + '" data-plan="' + dp + '" title="Add a different path from this choice — it sits beside this one">' + ic('fork') + '<span>Add another path</span></button>') +
       '</div>' +
-      (own && !n.closed ? '<div class="mrow ai">' +
-        '<span class="ailab">' + ic('sparkle') + '<span>AI</span></span>' +
-        '<button data-act="aiSerial" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('arrow') + '<span>Suggest next step</span></button>' +
-        '<button data-act="aiParallel" data-id="' + d.id + '" title="AI suggestion — temporary, nothing is saved until you press Keep">' + ic('fork') + '<span>Suggest other paths</span></button>' +
-      '</div>' : '') +
+      aiRow +
     '</div>';
   return '<article class="node mnode' + (n.closed ? ' dim' : '') + '" role="button" tabindex="0" data-key="' + n.key + '" data-plan="' + dp + '" data-act="selectNode" data-id="' + d.id + '" aria-label="Decision: ' + esc(d.title) + '"' + (d.why ? ' title="' + esc(d.why) + '"' : '') + '>' +
     ((n.noDate && !of) ? '' : '<div class="mmeta">' + (n.noDate ? '' : '<span class="mdate">' + fmtDate(d.date) + '</span>') + (of ? '<span class="fchip" title="' + of + ' finding' + (of === 1 ? '' : 's') + ' to check">' + ic('sparkle') + of + ' to check</span>' : '') + '</div>') +
@@ -3268,6 +3323,9 @@ function renderStageMap(opts){
   if(mapZoomPlan !== p.id){ mapZoomPlan = p.id; mapZoom = 1; }
   const samePlan = (mapLastPlanKey === p.id) && mapItemsByKey && mapState && $('#mapWorld');
   const prevPos = samePlan ? snapshotMapPositions() : null;
+  const prevAnchor = (samePlan && opts.keepScroll) ? captureViewAnchor() : null;
+  const prevScale = (samePlan && opts.keepScroll && !opts.refit) ? mapScale : 0;
+  actHoverReset();
   stage.classList.add('mapmode');
   $('#main').classList.add('showzoom');
   stage.innerHTML = mapGHBar(p) +
@@ -3277,12 +3335,18 @@ function renderStageMap(opts){
       model.all.map(n => mapNodeHTML(p, n)).join('') +
     '</div></div>';
   layoutMap(!!opts.animate);
+  if(prevScale){
+    /* same plan, same window: keep the scale the user is reading at instead of refitting to the new content */
+    mapZoom = Math.max(0.39, Math.min(2.6, prevScale / Math.max(0.05, mapFit || 1)));
+    applyMapScale();
+  }
   mapLastPlanKey = p.id;
   mapAnimate(prevPos, !!opts.animate);
   if($('#mapHelp') && !S.ui.helpSeen) mapHelpSet(true);
   updateMapFoldBar(p);
   stage.style.scrollBehavior = 'auto';
-  if(!opts.keepScroll){ stage.scrollTop = 0; stage.scrollLeft = 0; }
+  if(prevAnchor) restoreViewAnchor(prevAnchor);
+  else if(!opts.keepScroll){ stage.scrollTop = 0; stage.scrollLeft = 0; }
   stage.style.scrollBehavior = '';
   syncSelection();
 }
@@ -3553,9 +3617,23 @@ function mapAnimate(prev, entrance){
 }
 
 /* ── scale & zoom ──────────────────────── */
-function applyMapScale(){
+/* the world point sitting at the middle of the viewport — lets a rescale or a re-render keep the view still */
+function captureViewAnchor(){
+  const st = $('#stage');
+  if(!st || !st.classList.contains('mapmode') || !mapW || !mapH) return null;
+  return { rx: (st.scrollLeft + st.clientWidth / 2) / Math.max(1, mapW * mapScale),
+           ry: (st.scrollTop + st.clientHeight / 2) / Math.max(1, mapH * mapScale) };
+}
+function restoreViewAnchor(a){
+  if(!a) return;
+  const st = $('#stage'); if(!st || !mapW || !mapH) return;
+  st.scrollLeft = Math.max(0, Math.round(a.rx * mapW * mapScale - st.clientWidth / 2));
+  st.scrollTop = Math.max(0, Math.round(a.ry * mapH * mapScale - st.clientHeight / 2));
+}
+function applyMapScale(keepAnchor){
   const wrap = $('#mapWrap'), world = $('#mapWorld'), stage = $('#stage');
   if(!wrap || !world || !stage || !mapW || !mapH) return;
+  const anchor0 = keepAnchor ? captureViewAnchor() : null;
   const aw = Math.max(240, stage.clientWidth - 22), ah = Math.max(240, stage.clientHeight - 18);
   const fit = Math.max(0.3, Math.min(1.06, Math.min(aw / mapW, ah / mapH)));
   mapFit = fit;
@@ -3568,6 +3646,7 @@ function applyMapScale(){
   world.classList.toggle('tight', s < 0.87);
   const pct = $('#mapZoomPct');
   if(pct) pct.textContent = mapZoom === 1 ? 'Fit' : Math.round(s * 100) + '%';
+  if(anchor0) restoreViewAnchor(anchor0);
 }
 function mapZoomBy(f){
   const st = $('#stage'); if(!st) return;
@@ -3603,6 +3682,13 @@ function mkDecFromGhost(it){
     notChosen: (it.notChosen || []).map(n => ({ text: clean(typeof n === 'string' ? n : n.text, 60), why: clean(typeof n === 'string' ? '' : n.why, 100) })).filter(n => n.text)
   };
 }
+function ghostBarSync(){
+  const stage = $('#stage'); if(!stage || !stage.classList.contains('mapmode')) return;
+  const p = plan(); if(!p) return;
+  const bar = stage.querySelector('.gai-bar'); const html = mapGHBar(p);
+  if(!html){ if(bar) bar.remove(); return; }
+  if(bar){ bar.outerHTML = html; } else { stage.insertAdjacentHTML('afterbegin', html); }
+}
 async function aiSuggest(mode, baseId){
   const p = plan(); if(!p) return;
   if(p.master){ toast('Open one of the linked plans to get AI suggestions.'); return; }
@@ -3616,8 +3702,7 @@ async function aiSuggest(mode, baseId){
     afterId = baseId; branchId = fd.br.id;
   }
   ghostAi = { planId: p.id, mode: mode === 'parallel' ? 'parallel' : 'serial', baseId: baseId || '@goal', afterId: afterId, branchId: branchId, items: [], busy: true };
-  selection = null; draft = null; syncSelection(); renderInspector();
-  renderStagePlan({ animate: false, keepScroll: true });
+  ghostBarSync();
   showThinking(mode === 'parallel' ? 'Challenger is thinking of other paths…' : 'Challenger is thinking of the next step…');
   try{
     const focus = (baseId && baseId !== '@goal') ? { type: 'decision', id: baseId } : { type: 'intent' };
@@ -3626,12 +3711,13 @@ async function aiSuggest(mode, baseId){
     if(!ghostAi || ghostAi.planId !== p.id) return;
     ghostAi.items = (r.suggestions || []).map(s => ({ tid: ghostTid(), title: s.title, why: s.why || '', detail: s.detail || '', assumptions: s.assumptions || [], notChosen: s.notChosen || [] }));
     ghostAi.busy = false;
-    if(!ghostAi.items.length){ ghostAi = null; toast('No suggestion came back.'); }
+    if(!ghostAi.items.length){ ghostAi = null; ghostBarSync(); toast('No suggestion came back.'); return; }
     renderStagePlan({ animate: true, keepScroll: true });
+    setTimeout(function(){ revealEls($$('#mapWorld .mnode.gai'), false); }, 480);
   }catch(err){
     hideThinking();
     ghostAi = null;
-    renderStagePlan({ animate: false, keepScroll: true });
+    ghostBarSync();
     toast('No suggestions: ' + String((err && err.message) || 'failed').slice(0, 110));
   }
 }
@@ -3681,6 +3767,47 @@ function ghostDiscard(){
   toast('Suggestions discarded — nothing was saved.');
 }
 
+/* ── closed paths: ask the Challenger whether the reason to stay closed still holds ── */
+let reopenBusy = null;
+function setReopenBusy(branchId, busy){
+  $$('#stage [data-act="aiReopen"], #inspector [data-act="aiReopen"]').forEach(x => {
+    if(busy && x.dataset.branch === branchId){ x.classList.add('busy'); x.setAttribute('aria-busy', 'true'); }
+    else if(!busy && x.classList.contains('busy')){ x.classList.remove('busy'); x.removeAttribute('aria-busy'); }
+  });
+}
+async function aiReopen(branchId, planId){
+  const p = (planId && S.plans.find(x => x.id === planId)) || selPlan() || plan();
+  if(!p || !branchId) return;
+  const b = p.branches.find(x => x.id === branchId); if(!b) return;
+  if(b.status !== 'closed'){ toast('This path is already open.'); return; }
+  if(reopenBusy) return;
+  if(!NET.ok){ toast('AI needs the Living Plans server.'); return; }
+  if(!NET.ai){ toast('No DeepSeek key on the server.'); return; }
+  reopenBusy = branchId; setReopenBusy(branchId, true);
+  showThinking('Challenger is reading this closed path…');
+  let r = null, reopenErr = '';
+  try{
+    await flushServer();
+    r = await apiCall('/api/ai/reopen', { id: p.id, branchId: branchId, model: S.settings.model || DEFAULT_MODEL }, { timeout: 90000 });
+    if(r && r.plan) replacePlan(r.plan);
+  }catch(err){ r = null; reopenErr = String((err && err.message) || 'failed'); }
+  hideThinking(); reopenBusy = null;
+  if(!r || !r.finding){
+    setReopenBusy(branchId, false);
+    toast('AI check failed: ' + String(reopenErr || 'no answer').slice(0, 110));
+    return;
+  }
+  const p2 = S.plans.find(x => x.id === p.id) || p;
+  markFreshAdded([r.finding]);
+  S.ui.view = 'plan'; S.ui.planId = p2.id;
+  selection = { type: 'branch', id: branchId, planId: p2.id }; draft = null; SCR = null;
+  saveLocal();
+  renderSidebarList(); renderTopbar();
+  renderStagePlan({ animate: false, keepScroll: true });
+  syncSelection(); renderInspector();
+  toast(r.reopen ? 'The Challenger says this path is worth reopening — read the note.' : 'The Challenger says the reason to stay closed still holds.');
+}
+
 /* ── view switch & scale refresh ───────── */
 function setPlanView(v){
   if(v !== 'map' && v !== 'plan') return;
@@ -3693,10 +3820,15 @@ function setPlanView(v){
 }
 function refreshCanvasScale(){
   if(S.ui.view !== 'plan') return;
-  if(S.ui.planView === 'map'){ if($('#mapWorld')) applyMapScale(); }
+  if(S.ui.planView === 'map'){ if($('#mapWorld')) applyMapScale(true); }
   else if($('#tree')) applyScale();
 }
 
+/* ── action pill hover intent: keeps the pill open while the pointer crosses from the card to the pill ── */
+let actHideT = null;
+function actHoverReset(){ clearTimeout(actHideT); actHideT = null; $$('.mnode.act-open').forEach(x => x.classList.remove('act-open')); }
+function actHoverOn(card){ clearTimeout(actHideT); actHideT = null; $$('.mnode.act-open').forEach(x => { if(x !== card) x.classList.remove('act-open'); }); if(card) card.classList.add('act-open'); }
+function actHoverOffSoon(card){ clearTimeout(actHideT); actHideT = setTimeout(function(){ if(card && card.matches && card.matches(':hover')) return; if(card) card.classList.remove('act-open'); }, 300); }
 /* ── map pointer interactions ──────────── */
 (function initMapInteractions(){
   const stage = $('#stage'); if(!stage) return;
@@ -3757,6 +3889,8 @@ function refreshCanvasScale(){
     if(!hit) return;
     const key = hit.classList.contains('whit') ? hit.dataset.child : (hit.dataset.key || '');
     if(key) mapHighlight(key);
+    const card = e.target.closest ? e.target.closest('.mnode:not(.gai)') : null;
+    if(card) actHoverOn(card);
   });
   stage.addEventListener('mouseout', function(e){
     if(S.ui.view !== 'plan' || S.ui.planView !== 'map') return;
@@ -3764,6 +3898,8 @@ function refreshCanvasScale(){
     if(!hit) return;
     const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('.whit, .mnode, .mstop, .mhub') : null;
     if(!to) mapHighlightOff();
+    const card = e.target.closest ? e.target.closest('.mnode:not(.gai)') : null;
+    if(card){ const rt = e.relatedTarget; if(!(rt && card.contains && card.contains(rt))) actHoverOffSoon(card); }
   });
 })();
 
@@ -3784,6 +3920,7 @@ function renderStagePlan(opts){
   stage.classList.remove('mapmode');
   $('#main').classList.remove('showzoom');
   if(mapHelpOpen()) mapHelpSet(false);
+  actHoverReset();
   const keep = stage.scrollTop;
   stage.innerHTML = planHTML(p);
   layoutTree(!!opts.animate);
@@ -3908,26 +4045,46 @@ function scrollToEl(sel){
 
 /* ── inspector ─────────────────────────── */
 let shiftTimer = null;
+function revealEls(els, center){
+  const st = $('#stage'); if(!st || !els || !els.length) return;
+  const s = st.getBoundingClientRect();
+  const insp = $('#inspector');
+  let right = s.right;
+  if(insp && insp.classList.contains('open')){ const ir = insp.getBoundingClientRect(); if(ir.left < right) right = Math.max(s.left + 140, ir.left); }
+  const bar = st.querySelector('.gai-bar');
+  const vis = { top: s.top + 16 + (bar ? 46 : 0), bottom: s.bottom - 16, left: s.left + 16, right: right - 16 };
+  let top = Infinity, bottom = -Infinity, left = Infinity, right2 = -Infinity;
+  els.forEach(el => { if(!el) return; const r = el.getBoundingClientRect(); top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); left = Math.min(left, r.left); right2 = Math.max(right2, r.right); });
+  const vh = vis.bottom - vis.top, vw = vis.right - vis.left, bh = bottom - top, bw = right2 - left;
+  let dx = 0, dy = 0;
+  if(center){
+    if(bh <= vh){ const lo = vis.top - top, hi = vis.bottom - bottom; dy = Math.max(lo, Math.min(hi, (vis.top + vis.bottom) / 2 - (top + bottom) / 2)); }
+    else dy = vis.top - top;
+    if(bw <= vw){ const lo = vis.left - left, hi = vis.right - right2; dx = Math.max(lo, Math.min(hi, (vis.left + vis.right) / 2 - (left + right2) / 2)); }
+    else dx = vis.left - left;
+  } else {
+    if(top < vis.top) dy = top - vis.top;
+    else if(bottom > vis.bottom) dy = bottom - vis.bottom;
+    if(left < vis.left) dx = left - vis.left;
+    else if(right2 > vis.right) dx = right2 - vis.right;
+  }
+  if(Math.abs(dy) > 3 || Math.abs(dx) > 3){
+    if(document.hidden || !st.scrollBy){ st.scrollLeft += dx; st.scrollTop += dy; }
+    else st.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
+  }
+}
+function nudgeIntoView(){
+  revealEls($$('#stage .disc.selected, #stage .node.selected, #stage .stop.selected, #stage .bhead.selected, #stage .ghost.selected'));
+}
 function updateInspectorShift(has){
   const wide = window.innerWidth >= 1280;
   $('#main').classList.toggle('insp-open', !!(has && wide));
   $('#app').classList.toggle('has-insp', !!(has && wide));
   clearTimeout(shiftTimer);
+  /* the side panel floats over the map, so nothing rescaled: only nudge the map if the chosen card sits under the panel */
   shiftTimer = setTimeout(function(){
-    if(S.ui.view === 'plan'){
-      refreshCanvasScale();
-      if(selection){
-        const el = document.querySelector('#stage .node.selected') || document.querySelector('#stage .stop.selected') || document.querySelector('#stage .bhead.selected');
-        const st = $('#stage');
-        if(el && st){
-          const r = el.getBoundingClientRect(); const s = st.getBoundingClientRect();
-          if(r.top < s.top + 10 || r.bottom > s.bottom - 10 || r.left < s.left + 4 || r.right > s.right - 4){
-            el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-          }
-        }
-      }
-    }
-  }, 470);
+    if(S.ui.view === 'plan' && has){ nudgeIntoView(); }
+  }, 60);
 }
 function renderInspector(){
   const insp = $('#inspector');
@@ -4061,6 +4218,7 @@ function branchInspector(p, b){
       '<p class="prose">' + esc(b.closedReason || 'No reason recorded.') + '</p>' +
       '<div class="insp-sub">Closed ' + fmtDateLong(b.closedAt) + ' · ' + rel(b.closedAt) + (b.reopenedAt ? ' · reopened ' + rel(b.reopenedAt) : '') + '</div></section>';
     if(b.inferred) body += '<div class="infernote">' + ic('sparkle') + '<span>Inferred from the sessions — you never said this outright. If it is wrong, reopen the path and close it again with your own reason.</span></div>';
+    body += '<div class="insp-ai"><button class="btn" data-act="aiReopen" data-branch="' + b.id + '" data-plan="' + p.id + '">' + ic('sparkle') + ' Ask the Challenger if this can reopen</button></div>';
   } else if(b.reopenedAt){
     body += '<section class="insp-sec"><h3 class="lbl">History</h3><p class="quiet">Reopened ' + rel(b.reopenedAt) + '. It was closed because: ' + esc(b.closedReason || 'no reason recorded') + '</p></section>';
   }
@@ -5587,7 +5745,8 @@ document.addEventListener('click', function(e){
     case 'toggleMapFold': {
       const p = plan(); S.ui.showAll = !S.ui.showAll;
       if(p && !S.ui.showAll && S.ui.unfold){ S.ui.unfold[p.id] = {}; }
-      saveLocal(); renderStagePlan({ animate: true, keepScroll: true });
+      if(S.ui.showAll) mapZoom = 1;   // 'Show all' means see the whole plan: fit it
+      saveLocal(); renderStagePlan({ animate: true, keepScroll: true, refit: true });
       toast(S.ui.showAll ? 'Showing every decision on the map.' : 'Showing the readable view — the +N groups are back.');
       break;
     }
@@ -5599,6 +5758,7 @@ document.addEventListener('click', function(e){
     case 'addDecisionCtx': startAddDecision(t.dataset.branch, t.dataset.plan || null); break;
     case 'aiSerial': aiSuggest('serial', t.dataset.id); break;
     case 'aiParallel': aiSuggest('parallel', t.dataset.id); break;
+    case 'aiReopen': aiReopen(t.dataset.branch, t.dataset.plan || null); break;
     case 'ghostKeep': ghostKeep(t.dataset.tid, false); break;
     case 'ghostKeepEdit': ghostKeep(t.dataset.tid, true); break;
     case 'ghostDrop': ghostDrop(t.dataset.tid); break;
